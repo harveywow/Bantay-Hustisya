@@ -1,21 +1,18 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Shield, Menu, X, ChevronDown, Scale, MapPin, FileText, BarChart3, Globe } from 'lucide-react';
+import { Shield, Menu, X, Scale, MapPin, FileText, BarChart3, Globe } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 const Navbar: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [language, setLanguage] = useState<'en' | 'fil'>('en');
+  const { language, toggleLanguage } = useLanguage();
   const { user, logout, isAuthenticated } = useAuth();
   const location = useLocation();
 
   const toggleMenu = () => setIsMenuOpen(!isMenuOpen);
   const closeMenu = () => setIsMenuOpen(false);
   
-  const toggleLanguage = () => {
-    setLanguage(language === 'en' ? 'fil' : 'en');
-  };
-
   const isActive = (path: string) => {
     return location.pathname === path ? 'text-blue-600 font-semibold' : 'text-gray-700 hover:text-blue-600';
   };

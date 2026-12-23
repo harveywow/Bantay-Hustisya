@@ -1,6 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { Phone, MapPin, Clock, Star, Users, ExternalLink, Search, Filter, ChevronDown } from 'lucide-react';
-import GoogleMap from '../components/GoogleMap';
+import React, { useState } from 'react';
+import { Phone, MapPin, Clock, Star, Users, ExternalLink, Search, ChevronDown, LocateFixed, X } from 'lucide-react';
+import toast from 'react-hot-toast';
+import GoogleMap, { googleMapsKey } from '../components/GoogleMap';
+import { distanceInKm, getCurrentCoordinates } from '../lib/geolocation';
+import type { Coordinates } from '../lib/geolocation';
 
 // Mock data for legal aid locations
 const legalAidLocations = [
@@ -14,8 +17,7 @@ const legalAidLocations = [
     type: "government",
     rating: 4.2,
     reviews: 156,
-    services: ["Legal advice", "Court representation", "Document preparation", "Mediation"],
-    distance: 2.3
+    services: ["Legal advice", "Court representation", "Document preparation", "Mediation"]
   },
   {
     id: 2,
@@ -27,8 +29,7 @@ const legalAidLocations = [
     type: "government",
     rating: 4.5,
     reviews: 203,
-    services: ["Human rights violations", "Police abuse complaints", "Investigation assistance"],
-    distance: 3.1
+    services: ["Human rights violations", "Police abuse complaints", "Investigation assistance"]
   },
   {
     id: 3,
@@ -40,8 +41,7 @@ const legalAidLocations = [
     type: "ngo",
     rating: 4.0,
     reviews: 89,
-    services: ["Legal aid referrals", "Free legal consultations", "Document review"],
-    distance: 5.7
+    services: ["Legal aid referrals", "Free legal consultations", "Document review"]
   },
   {
     id: 4,
@@ -53,8 +53,7 @@ const legalAidLocations = [
     type: "ngo",
     rating: 4.7,
     reviews: 127,
-    services: ["Human rights cases", "Political detainees assistance", "Police abuse cases"],
-    distance: 6.2
+    services: ["Human rights cases", "Political detainees assistance", "Police abuse cases"]
   },
   {
     id: 5,
@@ -66,8 +65,7 @@ const legalAidLocations = [
     type: "barangay",
     rating: 3.8,
     reviews: 204,
-    services: ["Barangay mediation", "Community dispute resolution", "Initial legal advice"],
-    distance: 1.5
+    services: ["Barangay mediation", "Community dispute resolution", "Initial legal advice"]
   },
   {
     id: 6,
@@ -79,8 +77,7 @@ const legalAidLocations = [
     type: "ngo",
     rating: 4.6,
     reviews: 73,
-    services: ["Legal empowerment", "Environmental justice", "Urban poor legal aid"],
-    distance: 4.8
+    services: ["Legal empowerment", "Environmental justice", "Urban poor legal aid"]
   },
   {
     id: 7,
@@ -92,8 +89,7 @@ const legalAidLocations = [
     type: "government",
     rating: 4.1,
     reviews: 184,
-    services: ["Legal advice", "Court representation", "Document preparation", "Criminal case assistance"],
-    distance: 3.3
+    services: ["Legal advice", "Court representation", "Document preparation", "Criminal case assistance"]
   }
 ];
 
@@ -105,8 +101,27 @@ const LegalAidMapPage: React.FC = () => {
   const [selectedLocation, setSelectedLocation] = useState<number | null>(null);
   const [sortBy, setSortBy] = useState<'distance' | 'rating'>('distance');
   
+  const [userPosition, setUserPosition] = useState<Coordinates | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
+
+  const handleLocate = async () => {
+    setIsLocating(true);
+    try {
+      setUserPosition(await getCurrentCoordinates());
+      setSortBy('distance');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not get your location.');
+    } finally {
+      setIsLocating(false);
+    }
+  };
+
   // Filter locations based on search query and filter type
   const filteredLocations = legalAidLocations
+    .map(location => ({
+      ...location,
+      distance: userPosition ? distanceInKm(userPosition, location.coordinates) : null
+    }))
     .filter(location => {
       const matchesSearch = 
         location.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
@@ -118,7 +133,7 @@ const LegalAidMapPage: React.FC = () => {
     })
     .sort((a, b) => {
       if (sortBy === 'distance') {
-        return a.distance - b.distance;
+        return (a.distance ?? 0) - (b.distance ?? 0);
       } else {
         return b.rating - a.rating;
       }
@@ -126,9 +141,6 @@ const LegalAidMapPage: React.FC = () => {
   
   const handleLocationSelect = (id: number) => {
     setSelectedLocation(id === selectedLocation ? null : id);
-    
-    // In a real app, this would center the map on the selected location
-    console.log(`Selected location with ID: ${id}`);
   };
   
   return (
@@ -157,7 +169,16 @@ const LegalAidMapPage: React.FC = () => {
                 />
               </div>
               
-              <div className="flex space-x-3">
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={handleLocate}
+                  disabled={isLocating}
+                  className="inline-flex items-center px-4 py-3 rounded-lg bg-green-600 text-white hover:bg-green-700 disabled:opacity-60"
+                >
+                  <LocateFixed className="h-5 w-5 mr-2" />
+                  {isLocating ? 'Locating...' : 'Use my location'}
+                </button>
                 <div className="relative">
                   <select
                     value={filterType}
@@ -206,7 +227,7 @@ const LegalAidMapPage: React.FC = () => {
                     >
                       <div className="flex justify-between">
                         <h3 className="text-sm md:text-base font-medium text-gray-900">{location.name}</h3>
-                        <span className="text-sm text-gray-500 whitespace-nowrap ml-2">{location.distance} km</span>
+                        <span className="text-sm text-gray-500 whitespace-nowrap ml-2">{location.distance !== null && `${location.distance.toFixed(1)} km`}</span>
                       </div>
                       <p className="mt-1 text-xs md:text-sm text-gray-500 flex items-center">
                         <MapPin className="h-3 w-3 mr-1 flex-shrink-0" />
@@ -216,7 +237,7 @@ const LegalAidMapPage: React.FC = () => {
                         <div className="flex items-center mr-4">
                           <Star className="h-3 w-3 text-yellow-500 mr-1" />
                           <span>{location.rating}</span>
-                          <span className="ml-1">({location.reviews})</span>
+                          <span className="ml-1">(sample rating)</span>
                         </div>
                         <div className="flex items-center">
                           <Phone className="h-3 w-3 mr-1" />
@@ -235,7 +256,7 @@ const LegalAidMapPage: React.FC = () => {
             
             {/* Map or selected location details */}
             <div className="md:w-2/3 bg-gray-100 relative">
-              <div className="absolute inset-0">
+              {googleMapsKey && <div className="absolute inset-0">
                 <GoogleMap
                   markers={filteredLocations.map(loc => ({
                     lat: loc.coordinates.lat,
@@ -251,16 +272,24 @@ const LegalAidMapPage: React.FC = () => {
                     }
                   }}
                 />
-              </div>
+              </div>}
               {selectedLocation ? (
-                <div className="p-6 h-full overflow-y-auto">
+                <div className="relative p-6 h-full overflow-y-auto bg-white">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLocation(null)}
+                    aria-label="Close details"
+                    className="absolute top-4 right-4 p-2 text-gray-500 hover:text-gray-800"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
                   {(() => {
                     const location = legalAidLocations.find(loc => loc.id === selectedLocation);
                     if (!location) return null;
                     
                     return (
                       <div>
-                        <h2 className="text-xl font-bold text-gray-900 mb-2">{location.name}</h2>
+                        <h2 className="text-xl font-bold text-gray-900 mb-2 pr-10">{location.name}</h2>
                         
                         <div className="mt-4 flex items-start">
                           <MapPin className="h-5 w-5 text-gray-400 mr-2 mt-0.5" />
@@ -317,7 +346,7 @@ const LegalAidMapPage: React.FC = () => {
                         </div>
                         
                         <div className="mt-6 p-4 bg-green-50 rounded-lg border border-green-200">
-                          <h3 className="text-sm font-medium text-gray-900 mb-2">Community Feedback</h3>
+                          <h3 className="text-sm font-medium text-gray-900 mb-2">Community Feedback (sample data)</h3>
                           <div className="flex items-center mb-2">
                             <div className="flex items-center">
                               {[...Array(5)].map((_, i) => (
@@ -334,7 +363,7 @@ const LegalAidMapPage: React.FC = () => {
                           
                           <div className="mt-3 space-y-2">
                             <div className="flex items-center text-sm">
-                              <span className="w-24 text-gray-500">Responsiveness:</span>
+                              <span className="w-28 flex-shrink-0 text-gray-500">Responsiveness:</span>
                               <div className="w-full bg-gray-200 h-2 rounded-full">
                                 <div 
                                   className="bg-green-600 h-2 rounded-full" 
@@ -343,7 +372,7 @@ const LegalAidMapPage: React.FC = () => {
                               </div>
                             </div>
                             <div className="flex items-center text-sm">
-                              <span className="w-24 text-gray-500">Helpfulness:</span>
+                              <span className="w-28 flex-shrink-0 text-gray-500">Helpfulness:</span>
                               <div className="w-full bg-gray-200 h-2 rounded-full">
                                 <div 
                                   className="bg-green-600 h-2 rounded-full" 
@@ -352,7 +381,7 @@ const LegalAidMapPage: React.FC = () => {
                               </div>
                             </div>
                             <div className="flex items-center text-sm">
-                              <span className="w-24 text-gray-500">Wait time:</span>
+                              <span className="w-28 flex-shrink-0 text-gray-500">Wait time:</span>
                               <div className="w-full bg-gray-200 h-2 rounded-full">
                                 <div 
                                   className="bg-green-600 h-2 rounded-full" 
@@ -365,12 +394,6 @@ const LegalAidMapPage: React.FC = () => {
                         
                         <div className="mt-6 flex space-x-3">
                           <a 
-                            href={`sms:${location.phone.replace(/[^0-9]/g, '')}?body=Hello, I need legal assistance regarding...`}
-                            className="flex-1 bg-green-600 text-white py-2 px-4 rounded text-center hover:bg-green-700 transition-colors"
-                          >
-                            Send SMS
-                          </a>
-                          <a 
                             href={`tel:${location.phone.replace(/[^0-9]/g, '')}`}
                             className="flex-1 bg-blue-600 text-white py-2 px-4 rounded text-center hover:bg-blue-700 transition-colors"
                           >
@@ -381,7 +404,7 @@ const LegalAidMapPage: React.FC = () => {
                     );
                   })()}
                 </div>
-              ) : (
+              ) : !googleMapsKey && (
                 <div className="h-full flex items-center justify-center p-6">
                   <div className="text-center">
                     <MapPin className="h-12 w-12 text-gray-400 mx-auto mb-4" />
@@ -393,10 +416,6 @@ const LegalAidMapPage: React.FC = () => {
                 </div>
               )}
               
-              {/* This would be a real map in a production app */}
-              <div className="absolute bottom-4 right-4 bg-white p-2 rounded-lg shadow-md text-xs text-gray-500">
-                This is a mockup. A real implementation would include an interactive map.
-              </div>
             </div>
           </div>
         </div>

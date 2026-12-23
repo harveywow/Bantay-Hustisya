@@ -24,10 +24,8 @@ const LoginPage: React.FC = () => {
     
     try {
       await login(email, password);
-      toast.success('Login successful');
       navigate('/');
     } catch (error) {
-      toast.error('Login failed. Please check your credentials and try again.');
       console.error('Login error:', error);
     } finally {
       setIsSubmitting(false);

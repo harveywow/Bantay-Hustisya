@@ -36,11 +36,9 @@ const RegisterPage: React.FC = () => {
     setIsSubmitting(true);
     
     try {
-      await register(name, email, password);
-      toast.success('Registration successful');
-      navigate('/');
+      const signedIn = await register(name, email, password);
+      navigate(signedIn ? '/' : '/login');
     } catch (error) {
-      toast.error('Registration failed. Please try again.');
       console.error('Registration error:', error);
     } finally {
       setIsSubmitting(false);

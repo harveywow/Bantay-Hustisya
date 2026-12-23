@@ -14,9 +14,9 @@
 
 -- Insert demo users into the users table
 INSERT INTO users (id, email, name, role, created_at) VALUES
-  ('demo-citizen-001', 'citizen@demo.com', 'Joseph Dela Cruz', 'citizen', now()),
-  ('demo-official-001', 'official@demo.com', 'Maria Santos', 'barangay-official', now()),
-  ('demo-admin-001', 'admin@demo.com', 'Admin User', 'admin', now())
+  ('00000000-0000-4000-8000-000000000001', 'citizen@demo.com', 'Joseph Dela Cruz', 'citizen', now()),
+  ('00000000-0000-4000-8000-000000000002', 'official@demo.com', 'Maria Santos', 'barangay-official', now()),
+  ('00000000-0000-4000-8000-000000000003', 'admin@demo.com', 'Admin User', 'admin', now())
 ON CONFLICT (email) DO UPDATE SET
   name = EXCLUDED.name,
   role = EXCLUDED.role;
@@ -24,19 +24,19 @@ ON CONFLICT (email) DO UPDATE SET
 -- Insert some sample incident reports for demo purposes
 INSERT INTO incident_reports (id, type, location, description, status, reporter_id, is_anonymous, officer_info, witnesses, created_at) VALUES
   (
-    'demo-report-001',
+    '00000000-0000-4000-8000-000000000011',
     'warrantless_arrest',
     'Barangay Commonwealth, Quezon City',
     'I was arrested without being informed of my rights or the charges against me. The officers did not show any warrant and refused to let me contact a lawyer.',
     'under_review',
-    'demo-citizen-001',
+    '00000000-0000-4000-8000-000000000001',
     false,
     'Officer Badge #1234, Quezon City Police Station',
     'John Doe (witness), Jane Smith (bystander)',
     now() - interval '2 days'
   ),
   (
-    'demo-report-002',
+    '00000000-0000-4000-8000-000000000012',
     'excessive_force',
     'Barangay Batasan Hills, Quezon City',
     'Police officers used excessive force during a routine checkpoint. I was physically assaulted without provocation.',
@@ -48,12 +48,12 @@ INSERT INTO incident_reports (id, type, location, description, status, reporter_
     now() - interval '5 days'
   ),
   (
-    'demo-report-003',
+    '00000000-0000-4000-8000-000000000013',
     'harassment',
     'Barangay Holy Spirit, Quezon City',
     'Continuous harassment by local police officers demanding money for protection.',
     'resolved',
-    'demo-citizen-001',
+    '00000000-0000-4000-8000-000000000001',
     false,
     'Officer Rodriguez, Badge #5678',
     'Store owner next door',
@@ -64,7 +64,7 @@ ON CONFLICT (id) DO NOTHING;
 -- Insert sample legal aid locations
 INSERT INTO legal_aid_locations (id, name, address, coordinates, phone, hours, type, services, rating, review_count, created_at) VALUES
   (
-    'demo-pao-001',
+    '00000000-0000-4000-8000-000000000021',
     'Public Attorney''s Office - Quezon City',
     'Hall of Justice, Quezon City Hall Compound, Elliptical Road, Diliman, Quezon City',
     point(121.0503, 14.6519),
@@ -77,7 +77,7 @@ INSERT INTO legal_aid_locations (id, name, address, coordinates, phone, hours, t
     now()
   ),
   (
-    'demo-chr-001',
+    '00000000-0000-4000-8000-000000000022',
     'Commission on Human Rights (CHR) - Quezon City',
     'SAAC Building, Commonwealth Avenue, Diliman, Quezon City',
     point(121.0493, 14.6511),
@@ -90,7 +90,7 @@ INSERT INTO legal_aid_locations (id, name, address, coordinates, phone, hours, t
     now()
   ),
   (
-    'demo-ibp-001',
+    '00000000-0000-4000-8000-000000000023',
     'Integrated Bar of the Philippines (IBP) - QC Chapter',
     'IBP Building, Julia Vargas Avenue, Ortigas Center, Pasig City',
     point(121.0614, 14.5842),

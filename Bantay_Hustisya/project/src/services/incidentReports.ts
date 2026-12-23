@@ -1,13 +1,15 @@
 import { supabase } from '../lib/supabase';
 import type { Database } from '../lib/supabase';
-import toast from 'react-hot-toast';
 
-type IncidentReport = Database['public']['Tables']['incident_reports']['Row'];
+export type IncidentReport = Database['public']['Tables']['incident_reports']['Row'];
+export type NewIncidentReport = Omit<IncidentReport, 'id' | 'created_at' | 'status'>;
 
-// Mock data for when Supabase is not available
-const mockReports: IncidentReport[] = [
+// Demo accounts have no database session, so their reports stay in memory.
+export const isDemoSession = (userId?: string) => !supabase || !!userId?.startsWith('demo-');
+
+const demoReports: IncidentReport[] = [
   {
-    id: 'mock-report-001',
+    id: 'demo-report-001',
     type: 'warrantless_arrest',
     location: 'Barangay Commonwealth, Quezon City',
     description: 'I was arrested without being informed of my rights or the charges against me.',
@@ -17,115 +19,41 @@ const mockReports: IncidentReport[] = [
     evidence_urls: null,
     officer_info: 'Officer Badge #1234',
     witnesses: 'John Doe (witness)',
+    incident_date: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
     created_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString()
   }
 ];
 
 export const incidentReportsService = {
-  createReport: async (report: Omit<IncidentReport, 'id' | 'created_at' | 'status'>) => {
-    try {
-      // Validate required fields
-      if (!report.type || !report.location || !report.description) {
-        throw new Error('Missing required fields');
-      }
-
-      // Try Supabase first if available
-      if (supabase) {
-        try {
-          const { data, error } = await supabase
-            .from('incident_reports')
-            .insert({
-              ...report,
-              status: 'pending'
-            })
-            .select()
-            .single();
-
-          if (error) {
-            console.error('Supabase error:', error);
-            throw error;
-          }
-
-          return data;
-        } catch (supabaseError) {
-          console.warn('Supabase insert failed, using mock data:', supabaseError);
-        }
-      }
-
-      // Fall back to mock data
-      const mockReport: IncidentReport = {
-        id: `mock-${Date.now()}`,
-        ...report,
-        status: 'pending',
-        created_at: new Date().toISOString()
-      };
-      mockReports.push(mockReport);
-      return mockReport;
-
-    } catch (error) {
-      console.error('Error in createReport:', error);
-      throw error;
+  // Returns the new report's ID. Throws if the report could not be saved.
+  createReport: async (report: NewIncidentReport, userId?: string): Promise<string> => {
+    if (!supabase || isDemoSession(userId)) {
+      const id = `demo-${Date.now()}`;
+      demoReports.unshift({ ...report, id, status: 'pending', created_at: new Date().toISOString() });
+      return id;
     }
+
+    // The ID is made here because an anonymous reporter cannot read the saved row back.
+    const id = crypto.randomUUID();
+    const { error } = await supabase.from('incident_reports').insert({ ...report, id, status: 'pending' });
+    if (error) {
+      console.error('Error saving report:', error);
+      throw new Error('Your report was not saved. Please try again.');
+    }
+    return id;
   },
-  
-  getUserReports: async (): Promise<IncidentReport[]> => {
-    try {
-      // Try Supabase first if available
-      if (supabase) {
-        try {
-          const { data, error } = await supabase
-            .from('incident_reports')
-            .select('*')
-            .order('created_at', { ascending: false });
 
-          if (error) {
-            console.error('Supabase error:', error);
-            throw error;
-          }
-
-          return data || [];
-        } catch (supabaseError) {
-          console.warn('Supabase query failed, using mock data:', supabaseError);
-        }
-      }
-
-      // Fall back to mock data
-      return mockReports;
-
-    } catch (error) {
-      console.error('Error in getUserReports:', error);
-      return mockReports;
+  getUserReports: async (userId: string): Promise<IncidentReport[]> => {
+    if (!supabase || isDemoSession(userId)) {
+      return demoReports.filter(report => report.reporter_id === userId);
     }
-  },
-  
-  getReportById: async (reportId: string): Promise<IncidentReport | null> => {
-    try {
-      // Try Supabase first if available
-      if (supabase) {
-        try {
-          const { data, error } = await supabase
-            .from('incident_reports')
-            .select('*')
-            .eq('id', reportId)
-            .single();
 
-          if (error) {
-            console.error('Supabase error:', error);
-            throw error;
-          }
-
-          return data;
-        } catch (supabaseError) {
-          console.warn('Supabase query failed, using mock data:', supabaseError);
-        }
-      }
-
-      // Fall back to mock data
-      return mockReports.find(r => r.id === reportId) || null;
-
-    } catch (error) {
-      console.error('Error in getReportById:', error);
-      return null;
-    }
+    const { data, error } = await supabase
+      .from('incident_reports')
+      .select('*')
+      .eq('reporter_id', userId)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return data;
   }
 };

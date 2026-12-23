@@ -13,7 +13,8 @@ type AuthContextType = {
   user: User;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  // Resolves to false when the account must be confirmed by email before logging in.
+  register: (name: string, email: string, password: string) => Promise<boolean>;
   logout: () => void;
   isAuthenticated: boolean;
 };
@@ -85,12 +86,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       // If Supabase is available, check for session
-      if (supabase) {
+      const client = supabase;
+      if (client) {
         try {
-          const { data: { session } } = await supabase.auth.getSession();
+          const { data: { session } } = await client.auth.getSession();
           if (session?.user) {
             // Get user profile from database
-            const { data: profile } = await supabase
+            const { data: profile } = await client
               .from('users')
               .select('*')
               .eq('id', session.user.id)
@@ -109,9 +111,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
 
           // Listen for auth changes
-          supabase.auth.onAuthStateChange(async (event, session) => {
+          client.auth.onAuthStateChange(async (_event, session) => {
             if (session?.user) {
-              const { data: profile } = await supabase
+              const { data: profile } = await client
                 .from('users')
                 .select('*')
                 .eq('id', session.user.id)
@@ -128,8 +130,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 localStorage.setItem('bantay-hustisya-user', JSON.stringify(userData));
               }
             } else {
-              setUser(null);
-              localStorage.removeItem('bantay-hustisya-user');
+              // Demo accounts never have a Supabase session, so keep them signed in.
+              setUser(prev => {
+                if (prev?.id.startsWith('demo-')) return prev;
+                localStorage.removeItem('bantay-hustisya-user');
+                return null;
+              });
             }
           });
         } catch (error) {
@@ -254,16 +260,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (error) throw error;
 
+        if (data.user && !data.session) {
+          toast.success('Check your email to confirm your account, then log in.');
+          return false;
+        }
+
         if (data.user) {
-          // Create user profile in database
+          // The database normally creates the profile itself on sign-up
           const { error: profileError } = await supabase
             .from('users')
-            .insert({
+            .upsert({
               id: data.user.id,
               email: data.user.email!,
               name,
               role: 'citizen'
-            });
+            }, { onConflict: 'id', ignoreDuplicates: true });
 
           if (profileError) {
             console.warn('Profile creation failed:', profileError);
@@ -279,7 +290,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUser(userData);
           localStorage.setItem('bantay-hustisya-user', JSON.stringify(userData));
           toast.success('Registration successful!');
-          return;
+          return true;
         }
       }
 
@@ -294,7 +305,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(newUser);
       localStorage.setItem('bantay-hustisya-user', JSON.stringify(newUser));
       toast.success('Registration successful! (Demo mode)');
-      
+      return true;
     } catch (error) {
       console.error('Registration error:', error);
       toast.error('Registration failed. Please try again.');

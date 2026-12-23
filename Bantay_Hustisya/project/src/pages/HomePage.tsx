@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Shield, Scale, FileText, MapPin, ChevronRight } from 'lucide-react';
+import { Scale, FileText, MapPin, ChevronRight } from 'lucide-react';
 
 const HomePage: React.FC = () => {
   return (
@@ -31,7 +31,6 @@ const HomePage: React.FC = () => {
                 </Link>
                 <Link
                   to="/report-incident"
-                  className="px-6 py-3 bg-red-600 text-white rounded-md font-medium text-base hover:bg-red-700 transition-colors shadow-lg flex items-center"
                   className="px-6 py-3 bg-red-600 text-white rounded-md font-medium text-base hover:bg-red-700 transition-colors shadow-lg flex items-center"
                 >
                   <FileText className="mr-2 h-5 w-5" />

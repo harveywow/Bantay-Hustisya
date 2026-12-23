@@ -1,8 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import { Upload, Camera, Mic, MapPin, Info, AlertCircle, Check, X, ChevronDown, Clock, Star } from 'lucide-react';
+import React, { useCallback, useState, useEffect } from 'react';
+import { MapPin, Info, AlertCircle, Check, ChevronDown } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useAuth } from '../contexts/AuthContext';
-import { incidentReportsService } from '../services/incidentReports';
+import { incidentReportsService, isDemoSession } from '../services/incidentReports';
+import type { IncidentReport } from '../services/incidentReports';
+import { getCurrentCoordinates } from '../lib/geolocation';
 
 type IncidentType = 
   | 'warrantless_arrest' 
@@ -45,48 +48,54 @@ const formatStatus = (status: string) => {
 };
 
 const IncidentReportPage: React.FC = () => {
-  const { isAuthenticated, user } = useAuth();
+  const { user } = useAuth();
   const [step, setStep] = useState(1);
-  const [isAnonymous, setIsAnonymous] = useState(true);
+  const [wantsAnonymous, setWantsAnonymous] = useState(true);
+  const [isLocating, setIsLocating] = useState(false);
   const [incidentType, setIncidentType] = useState<IncidentType | ''>('');
   const [location, setLocation] = useState('');
   const [date, setDate] = useState('');
   const [description, setDescription] = useState('');
   const [officerInfo, setOfficerInfo] = useState('');
   const [witnesses, setWitnesses] = useState('');
-  const [files, setFiles] = useState<File[]>([]);
   const [reportId, setReportId] = useState('');
-  const [submittedReports, setSubmittedReports] = useState<any[]>([]);
+  const [submittedReports, setSubmittedReports] = useState<IncidentReport[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
-    if (user) {
-      loadUserReports();
-    }
-  }, [user]);
+  const userId = user?.id;
+  const isDemo = isDemoSession(userId);
+  // Logging out mid-report must not leave an unnamed "identified" report behind.
+  const isAnonymous = wantsAnonymous || !userId;
 
-  const loadUserReports = async () => {
+  const loadUserReports = useCallback(async () => {
+    if (!userId) {
+      setSubmittedReports([]);
+      return;
+    }
     try {
-      const reports = await incidentReportsService.getUserReports();
-      setSubmittedReports(reports);
+      setSubmittedReports(await incidentReportsService.getUserReports(userId));
     } catch (error) {
       console.error('Error loading reports:', error);
-      // Don't show error toast for demo mode
-      if (error instanceof Error && !error.message.includes('mock')) {
-        toast.error('Failed to load reports');
-      }
+      toast.error('Failed to load your previous reports');
     }
-  };
-  
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      setFiles(Array.from(e.target.files));
-    }
-  };
+  }, [userId]);
 
-  const handleLocationDetect = () => {
-    toast.success('Location detected: Quezon City, Metro Manila');
-    setLocation('Quezon City, Metro Manila');
+  useEffect(() => {
+    loadUserReports();
+  }, [loadUserReports]);
+
+  const handleLocationDetect = async () => {
+    setIsLocating(true);
+    try {
+      const { lat, lng } = await getCurrentCoordinates();
+      const coordinates = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      setLocation(prev => (prev.trim() ? `${prev.trim()} (${coordinates})` : coordinates));
+      toast.success('Location added. You can also type the barangay and city.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not get your location.');
+    } finally {
+      setIsLocating(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -102,18 +111,17 @@ const IncidentReportPage: React.FC = () => {
         type: incidentType as IncidentType,
         location,
         description,
-        reporter_id: isAnonymous ? null : user?.id,
+        reporter_id: isAnonymous ? null : userId ?? null,
         is_anonymous: isAnonymous,
         officer_info: officerInfo || null,
         witnesses: witnesses || null,
-        evidence_urls: null // We'll handle file uploads separately in a future update
+        evidence_urls: null,
+        incident_date: new Date(date).toISOString()
       };
 
-      const report = await incidentReportsService.createReport(reportData);
-      setReportId(report.id);
+      setReportId(await incidentReportsService.createReport(reportData, userId));
       await loadUserReports();
       setStep(3);
-      toast.success('Report submitted successfully');
     } catch (error) {
       console.error('Error submitting report:', error);
       toast.error(error instanceof Error ? error.message : 'Failed to submit report');
@@ -130,7 +138,6 @@ const IncidentReportPage: React.FC = () => {
     setDescription('');
     setOfficerInfo('');
     setWitnesses('');
-    setFiles([]);
     setReportId('');
   };
 
@@ -166,8 +173,10 @@ const IncidentReportPage: React.FC = () => {
                   </div>
                   <div className="ml-3">
                     <p className="text-sm text-blue-700">
-                      Your report will be securely transmitted to the Commission on Human Rights (CHR) and our legal partners. 
-                      You can choose to remain anonymous. Evidence provided will be encrypted and only accessed by authorized personnel.
+                      {isDemo
+                        ? 'Demo mode: your report will not be sent to anyone or saved after you leave.'
+                        : 'Your report is saved in Bantay Hustisya, where authorized officials and legal aid providers can read it.'}
+                      {' '}It is not an official complaint and is not sent to the Commission on Human Rights (CHR). To file one, call the CHR at (02) 8294-8704.
                     </p>
                   </div>
                 </div>
@@ -188,7 +197,7 @@ const IncidentReportPage: React.FC = () => {
                           ? 'bg-red-50 border-red-600 text-red-700' 
                           : 'border-gray-300 text-gray-700 hover:bg-gray-50'
                       }`}
-                      onClick={() => setIsAnonymous(true)}
+                      onClick={() => setWantsAnonymous(true)}
                     >
                       <span>Anonymous Report</span>
                       {isAnonymous && <Check className="h-4 w-4" />}
@@ -198,9 +207,10 @@ const IncidentReportPage: React.FC = () => {
                       className={`flex-1 py-3 px-4 rounded-lg border flex items-center justify-center space-x-2 ${
                         !isAnonymous 
                           ? 'bg-blue-50 border-blue-600 text-blue-700' 
-                          : 'border-gray-300 text-gray-700 hover:bg-gray-50'
+                          : 'border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed'
                       }`}
-                      onClick={() => setIsAnonymous(false)}
+                      disabled={!user}
+                      onClick={() => setWantsAnonymous(false)}
                     >
                       <span>Identify Myself</span>
                       {!isAnonymous && <Check className="h-4 w-4" />}
@@ -208,8 +218,11 @@ const IncidentReportPage: React.FC = () => {
                   </div>
                   <p className="mt-2 text-sm text-gray-500">
                     {isAnonymous 
-                      ? 'Your identity will remain completely confidential.' 
-                      : 'Your contact information will only be shared with authorized legal aid providers.'}
+                      ? 'Your account is not attached to this report. Leave out details that could identify you.'
+                      : 'Your account is attached to this report, and the officials who review it can see that.'}
+                    {!user && (
+                      <> <Link to="/login" className="text-blue-600 hover:text-blue-800">Log in</Link> if you want to identify yourself.</>
+                    )}
                   </p>
                 </div>
                 
@@ -254,7 +267,10 @@ const IncidentReportPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={handleLocationDetect}
-                        className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-500 hover:text-red-600"
+                        disabled={isLocating}
+                        aria-label="Use my current location"
+                        title="Use my current location"
+                        className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-500 hover:text-red-600 disabled:opacity-50"
                       >
                         <MapPin className="h-5 w-5" />
                       </button>
@@ -313,15 +329,6 @@ const IncidentReportPage: React.FC = () => {
                     className="block w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-red-500 focus:border-red-500"
                     required
                   />
-                  <div className="mt-2 flex space-x-2">
-                    <button
-                      type="button"
-                      className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md text-sm text-gray-700 bg-white hover:bg-gray-50"
-                    >
-                      <Mic className="h-4 w-4 mr-1" />
-                      Voice Record
-                    </button>
-                  </div>
                 </div>
                 
                 <div>
@@ -352,60 +359,13 @@ const IncidentReportPage: React.FC = () => {
                   />
                 </div>
                 
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Evidence Upload (optional)
-                  </label>
-                  <div className="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-gray-300 border-dashed rounded-lg">
-                    <div className="space-y-1 text-center">
-                      <Upload className="mx-auto h-12 w-12 text-gray-400" />
-                      <div className="flex text-sm text-gray-600">
-                        <label htmlFor="file-upload" className="relative cursor-pointer bg-white rounded-md font-medium text-red-600 hover:text-red-500 focus-within:outline-none focus-within:ring-2 focus-within:ring-offset-2 focus-within:ring-red-500">
-                          <span>Upload files</span>
-                          <input 
-                            id="file-upload" 
-                            name="file-upload" 
-                            type="file" 
-                            className="sr-only"
-                            multiple
-                            onChange={handleFileChange}
-                          />
-                        </label>
-                        <p className="pl-1">or drag and drop</p>
-                      </div>
-                      <p className="text-xs text-gray-500">
-                        Photos, videos, or audio recordings related to the incident
-                      </p>
-                    </div>
-                  </div>
-                  {files.length > 0 && (
-                    <div className="mt-2">
-                      <p className="text-sm text-gray-600">{files.length} file(s) selected</p>
-                      <ul className="mt-1 text-xs text-gray-500">
-                        {files.map((file, index) => (
-                          <li key={index}>{file.name}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  <div className="mt-2 flex space-x-2">
-                    <button
-                      type="button"
-                      className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md text-sm text-gray-700 bg-white hover:bg-gray-50"
-                    >
-                      <Camera className="h-4 w-4 mr-1" />
-                      Take Photo/Video
-                    </button>
-                  </div>
-                </div>
-                
                 <div className="bg-yellow-50 p-4 rounded-lg flex">
                   <div className="flex-shrink-0">
                     <AlertCircle className="h-5 w-5 text-yellow-600" />
                   </div>
                   <div className="ml-3">
                     <p className="text-sm text-yellow-700">
-                      Your report will be securely encrypted. Only authorized human rights officers and legal aid providers will have access to your information.
+                      Photos, videos and recordings cannot be attached here yet. Keep the original files somewhere safe and give them to your lawyer or the CHR.
                     </p>
                   </div>
                 </div>
@@ -441,9 +401,11 @@ const IncidentReportPage: React.FC = () => {
             <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-green-100 mb-6">
               <Check className="h-8 w-8 text-green-600" />
             </div>
-            <h2 className="text-2xl font-semibold text-gray-900 mb-2">Report Submitted Successfully</h2>
+            <h2 className="text-2xl font-semibold text-gray-900 mb-2">{isDemo ? 'Demo Report Created' : 'Report Saved'}</h2>
             <p className="text-gray-600 mb-6">
-              Your report has been securely submitted to our legal team and the Commission on Human Rights for review.
+              {isDemo
+                ? 'This is a demo. Your report was not sent to anyone and will be gone after you leave.'
+                : 'Your report is saved for authorized officials and legal aid providers to review.'}
             </p>
             
             <div className="bg-gray-50 p-6 rounded-lg inline-block mb-6">
@@ -457,20 +419,20 @@ const IncidentReportPage: React.FC = () => {
               <div className="border border-gray-200 rounded-lg p-4">
                 <h3 className="font-medium text-gray-900 mb-2">What happens next?</h3>
                 <ol className="list-decimal ml-5 space-y-2 text-sm text-gray-600">
-                  <li>Our legal team will review your report within 24-48 hours.</li>
-                  <li>If urgent action is needed, we will prioritize your case.</li>
-                  <li>You can check the status of your report using your Report ID.</li>
+                  <li>Print this page or write down your Report ID.</li>
+                  <li>Keep your evidence and the names of any witnesses.</li>
+                  <li>For an official complaint, contact the CHR. For a free lawyer, contact the PAO.</li>
                 </ol>
               </div>
               
               <div className="border border-gray-200 rounded-lg p-4">
                 <h3 className="font-medium text-gray-900 mb-2">Need immediate assistance?</h3>
                 <p className="text-sm text-gray-600 mb-2">
-                  If you or someone is in immediate danger, please contact:
+                  If you or someone else is in immediate danger, call 911. For legal help:
                 </p>
                 <div className="space-y-1 text-sm">
-                  <p className="flex"><span className="font-medium w-32">CHR Hotline:</span> (02) 8-294-8704</p>
-                  <p className="flex"><span className="font-medium w-32">Legal Aid Hotline:</span> (02) 8-524-7011</p>
+                  <p className="flex"><span className="font-medium w-32">CHR:</span> (02) 8294-8704</p>
+                  <p className="flex"><span className="font-medium w-32">PAO:</span> (02) 8929-9436</p>
                 </div>
               </div>
             </div>
@@ -518,7 +480,7 @@ const IncidentReportPage: React.FC = () => {
                       </p>
                     </div>
                     <p className="text-sm text-gray-500">
-                      {new Date(report.created_at).toLocaleDateString()}
+                      {report.created_at && new Date(report.created_at).toLocaleDateString()}
                     </p>
                   </div>
                 </div>

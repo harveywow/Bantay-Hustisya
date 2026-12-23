@@ -38,6 +38,7 @@ export type Database = {
           evidence_urls: string[] | null;
           officer_info: string | null;
           witnesses: string | null;
+          incident_date: string | null;
           created_at: string | null;
         };
       };

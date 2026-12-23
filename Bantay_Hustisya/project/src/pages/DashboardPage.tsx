@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BarChart3, Users, AlertTriangle, FileText, Map, ChevronDown, Filter, Download, RefreshCw, Clipboard, CheckCircle2 } from 'lucide-react';
+import { Users, AlertTriangle, FileText, Map, ChevronDown, Download, RefreshCw, CheckCircle2, Star, Clock } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 
@@ -80,16 +80,17 @@ const formatStatus = (status: string) => {
 };
 
 const DashboardPage: React.FC = () => {
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, isLoading } = useAuth();
   const navigate = useNavigate();
   const [timeRange, setTimeRange] = useState('monthly');
 
   // Redirect if not authenticated or not a barangay official
   React.useEffect(() => {
+    if (isLoading) return;
     if (!isAuthenticated || (user && user.role !== 'barangay-official')) {
       navigate('/login');
     }
-  }, [isAuthenticated, user, navigate]);
+  }, [isAuthenticated, isLoading, user, navigate]);
 
   if (!isAuthenticated || (user && user.role !== 'barangay-official')) {
     return null;
@@ -102,6 +103,9 @@ const DashboardPage: React.FC = () => {
           <h1 className="text-2xl md:text-3xl font-bold text-gray-900">Barangay Justice Dashboard</h1>
           <p className="mt-1 text-gray-500">
             Monitor reports, track patterns, and improve justice services in your community
+          </p>
+          <p className="mt-3 inline-block rounded bg-yellow-100 px-3 py-1 text-sm text-yellow-800">
+            Sample data. These figures are not real reports.
           </p>
         </div>
 
