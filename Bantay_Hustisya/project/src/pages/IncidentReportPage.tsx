@@ -4,48 +4,9 @@ import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useAuth } from '../contexts/AuthContext';
 import { incidentReportsService, isDemoSession } from '../services/incidentReports';
-import type { IncidentReport } from '../services/incidentReports';
+import { formatLabel, statusBadges } from '../lib/reports';
+import type { IncidentReport, IncidentType } from '../lib/reports';
 import { getCurrentCoordinates } from '../lib/geolocation';
-
-type IncidentType = 
-  | 'warrantless_arrest' 
-  | 'warrantless_search' 
-  | 'excessive_force' 
-  | 'illegal_detention' 
-  | 'harassment' 
-  | 'extortion' 
-  | 'planting_evidence'
-  | 'other';
-
-// Function to format incident type
-const formatIncidentType = (type: string) => {
-  const formatted = type.replace(/_/g, ' ');
-  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
-};
-
-// Function to get status badge color
-const getStatusBadge = (status: string) => {
-  switch (status) {
-    case 'under_review':
-      return 'bg-yellow-100 text-yellow-800';
-    case 'investigating':
-      return 'bg-blue-100 text-blue-800';
-    case 'resolved':
-      return 'bg-green-100 text-green-800';
-    case 'referred':
-      return 'bg-purple-100 text-purple-800';
-    case 'pending':
-      return 'bg-gray-100 text-gray-800';
-    default:
-      return 'bg-gray-100 text-gray-800';
-  }
-};
-
-// Function to format status text
-const formatStatus = (status: string) => {
-  const formatted = status.replace(/_/g, ' ');
-  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
-};
 
 const IncidentReportPage: React.FC = () => {
   const { user } = useAuth();
@@ -160,6 +121,9 @@ const IncidentReportPage: React.FC = () => {
           <p className="text-red-100 mt-1">
             Securely report incidents of police misconduct or rights violations
           </p>
+          <Link to="/track-report" className="mt-3 inline-block text-sm font-medium underline hover:text-red-100">
+            Already reported? Track your report
+          </Link>
         </div>
         
         {step === 1 && (
@@ -411,7 +375,7 @@ const IncidentReportPage: React.FC = () => {
             <div className="bg-gray-50 p-6 rounded-lg inline-block mb-6">
               <div className="text-left">
                 <p className="text-sm text-gray-500 mb-2">Your Report ID:</p>
-                <p className="text-xl font-mono font-bold text-gray-800">{reportId}</p>
+                <p className="text-base sm:text-xl font-mono font-bold text-gray-800 break-all">{reportId}</p>
               </div>
             </div>
             
@@ -419,7 +383,10 @@ const IncidentReportPage: React.FC = () => {
               <div className="border border-gray-200 rounded-lg p-4">
                 <h3 className="font-medium text-gray-900 mb-2">What happens next?</h3>
                 <ol className="list-decimal ml-5 space-y-2 text-sm text-gray-600">
-                  <li>Print this page or write down your Report ID.</li>
+                  <li>Print this page or write down your Report ID. Without it, an anonymous report cannot be found again.</li>
+                  <li>
+                    <Link to="/track-report" state={{ reportId }} className="text-blue-600 hover:text-blue-800">Track this report</Link> with your Report ID at any time.
+                  </li>
                   <li>Keep your evidence and the names of any witnesses.</li>
                   <li>For an official complaint, contact the CHR. For a free lawyer, contact the PAO.</li>
                 </ol>
@@ -468,14 +435,14 @@ const IncidentReportPage: React.FC = () => {
                         Report ID: {report.id}
                       </p>
                       <p className="text-sm text-gray-600 mt-1">
-                        Type: {formatIncidentType(report.type)}
+                        Type: {formatLabel(report.type)}
                       </p>
                       <p className="text-sm text-gray-600">
                         Location: {report.location}
                       </p>
                       <p className="text-sm text-gray-600">
-                        Status: <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusBadge(report.status)}`}>
-                          {formatStatus(report.status)}
+                        Status: <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${statusBadges[report.status]}`}>
+                          {formatLabel(report.status)}
                         </span>
                       </p>
                     </div>

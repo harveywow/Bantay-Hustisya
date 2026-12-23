@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Shield, Menu, X, Scale, MapPin, FileText, BarChart3, Globe } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { canReviewReports } from '../../lib/reports';
 import { useLanguage } from '../../contexts/LanguageContext';
 
 const Navbar: React.FC = () => {
@@ -23,7 +24,7 @@ const Navbar: React.FC = () => {
     { path: '/legal-aid-map', name: language === 'en' ? 'Legal Aid Map' : 'PAO Finder', icon: <MapPin size={18} /> },
   ];
 
-  if (isAuthenticated && user?.role === 'barangay-official') {
+  if (isAuthenticated && canReviewReports(user?.role)) {
     navLinks.push({ 
       path: '/dashboard', 
       name: language === 'en' ? 'Dashboard' : 'Dashboard', 

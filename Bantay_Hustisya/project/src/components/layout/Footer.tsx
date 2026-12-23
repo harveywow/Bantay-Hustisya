@@ -31,6 +31,11 @@ const Footer: React.FC = () => {
                 </Link>
               </li>
               <li>
+                <Link to="/track-report" className="text-blue-100 hover:text-white transition-colors">
+                  Track a Report
+                </Link>
+              </li>
+              <li>
                 <Link to="/legal-aid-map" className="text-blue-100 hover:text-white transition-colors">
                   Legal Aid Map
                 </Link>

@@ -1,478 +1,274 @@
-import React, { useState } from 'react';
-import { Users, AlertTriangle, FileText, Map, ChevronDown, Download, RefreshCw, CheckCircle2, Star, Clock } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Clock, Download, FileText, RefreshCw } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
+import { incidentReportsService, isDemoSession } from '../services/incidentReports';
+import type { ReviewReport } from '../services/incidentReports';
+import { canReviewReports, cityOf, formatLabel, reportStatuses, reportsToCsv, statusBadges } from '../lib/reports';
+import type { ReportStatus } from '../lib/reports';
 
-// Mock data for dashboard
-const incidentData = {
-  totalReports: 287,
-  recentReports: [
-    { id: 'BH-X7Y2Z9', type: 'warrantless_arrest', location: 'Quezon City', date: '2025-04-15', status: 'under_review' },
-    { id: 'BH-A8B3C1', type: 'excessive_force', location: 'Manila', date: '2025-04-14', status: 'investigating' },
-    { id: 'BH-D4E5F6', type: 'harassment', location: 'Pasig City', date: '2025-04-13', status: 'resolved' },
-    { id: 'BH-G7H8I9', type: 'warrantless_search', location: 'Makati City', date: '2025-04-12', status: 'referred' },
-    { id: 'BH-J1K2L3', type: 'planting_evidence', location: 'Taguig City', date: '2025-04-11', status: 'pending' },
-  ],
-  byType: [
-    { type: 'warrantless_arrest', count: 89, percent: 31 },
-    { type: 'excessive_force', count: 67, percent: 23 },
-    { type: 'harassment', count: 52, percent: 18 },
-    { type: 'warrantless_search', count: 43, percent: 15 },
-    { type: 'planting_evidence', count: 36, percent: 13 },
-  ],
-  byLocation: [
-    { location: 'Quezon City', count: 78, percent: 27 },
-    { location: 'Manila', count: 62, percent: 22 },
-    { location: 'Caloocan', count: 48, percent: 17 },
-    { location: 'Pasig', count: 41, percent: 14 },
-    { location: 'Other', count: 58, percent: 20 },
-  ],
-  trendData: [
-    { month: 'Jan', count: 32 },
-    { month: 'Feb', count: 38 },
-    { month: 'Mar', count: 42 },
-    { month: 'Apr', count: 35 },
-    { month: 'May', count: 40 },
-    { month: 'Jun', count: 44 },
-    { month: 'Jul', count: 49 },
-    { month: 'Aug', count: 53 },
-    { month: 'Sep', count: 48 },
-    { month: 'Oct', count: 52 },
-    { month: 'Nov', count: 55 },
-    { month: 'Dec', count: 59 },
-  ],
-  serviceData: [
-    { name: "PAO Main Office", ratings: 4.2, cases: 89, waitTime: "3.5 days" },
-    { name: "CHR Regional Office", ratings: 4.5, cases: 74, waitTime: "2.1 days" },
-    { name: "IBP QC Chapter", ratings: 3.9, cases: 45, waitTime: "5.2 days" },
-    { name: "FLAG Office", ratings: 4.7, cases: 31, waitTime: "1.8 days" },
-  ]
+const ROWS_PER_PAGE = 20;
+const DAY = 24 * 60 * 60 * 1000;
+
+const periods = [
+  { value: 7, label: 'Last 7 days' },
+  { value: 30, label: 'Last 30 days' },
+  { value: 365, label: 'Last 12 months' },
+  { value: 0, label: 'All time' }
+];
+
+const countBy = (values: string[]) => {
+  const counts = new Map<string, number>();
+  values.forEach(value => counts.set(value, (counts.get(value) ?? 0) + 1));
+  return [...counts].sort((a, b) => b[1] - a[1]);
 };
 
-// Function to format incident type
-const formatIncidentType = (type: string) => {
-  const formatted = type.replace(/_/g, ' ');
-  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
-};
+const formatDate = (value: string | null) => (value ? new Date(value).toLocaleString() : 'Not given');
 
-// Function to get status badge color
-const getStatusBadge = (status: string) => {
-  switch (status) {
-    case 'under_review':
-      return 'bg-yellow-100 text-yellow-800';
-    case 'investigating':
-      return 'bg-blue-100 text-blue-800';
-    case 'resolved':
-      return 'bg-green-100 text-green-800';
-    case 'referred':
-      return 'bg-purple-100 text-purple-800';
-    case 'pending':
-      return 'bg-gray-100 text-gray-800';
-    default:
-      return 'bg-gray-100 text-gray-800';
-  }
-};
+const Breakdown: React.FC<{ title: string; values: string[]; barColor: string }> = ({ title, values, barColor }) => (
+  <div className="bg-white rounded-lg shadow p-6">
+    <h2 className="text-lg font-semibold text-gray-900 mb-4">{title}</h2>
+    {values.length === 0 && <p className="text-sm text-gray-500">No reports in this period.</p>}
+    <div className="space-y-4">
+      {countBy(values).slice(0, 6).map(([label, count]) => (
+        <div key={label}>
+          <div className="flex justify-between mb-1 text-sm">
+            <span className="font-medium text-gray-700">{label}</span>
+            <span className="text-gray-500">{count}</span>
+          </div>
+          <div className="w-full bg-gray-200 rounded-full h-2.5">
+            <div className={`${barColor} h-2.5 rounded-full`} style={{ width: `${(count / values.length) * 100}%` }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+);
 
-// Function to format status text
-const formatStatus = (status: string) => {
-  const formatted = status.replace(/_/g, ' ');
-  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
-};
+const Detail: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <div>
+    <dt className="text-gray-500">{label}</dt>
+    <dd className="text-gray-900 whitespace-pre-line break-words">{children}</dd>
+  </div>
+);
 
 const DashboardPage: React.FC = () => {
-  const { user, isAuthenticated, isLoading } = useAuth();
+  const { user, isLoading: isAuthLoading } = useAuth();
   const navigate = useNavigate();
-  const [timeRange, setTimeRange] = useState('monthly');
+  const [reports, setReports] = useState<ReviewReport[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [period, setPeriod] = useState(30);
+  const [statusFilter, setStatusFilter] = useState<ReportStatus | 'all'>('all');
+  const [visibleRows, setVisibleRows] = useState(ROWS_PER_PAGE);
+  const [openReportId, setOpenReportId] = useState<string | null>(null);
+  const [savingId, setSavingId] = useState<string | null>(null);
 
-  // Redirect if not authenticated or not a barangay official
-  React.useEffect(() => {
-    if (isLoading) return;
-    if (!isAuthenticated || (user && user.role !== 'barangay-official')) {
-      navigate('/login');
+  const userId = user?.id;
+  const isAllowed = canReviewReports(user?.role);
+
+  useEffect(() => {
+    if (!isAuthLoading && !isAllowed) navigate(userId ? '/' : '/login');
+  }, [isAuthLoading, isAllowed, userId, navigate]);
+
+  const loadReports = useCallback(async () => {
+    if (!userId || !isAllowed) return;
+    setIsLoading(true);
+    try {
+      setReports(await incidentReportsService.getAllReports(userId));
+      setLoadFailed(false);
+    } catch (error) {
+      console.error('Error loading reports:', error);
+      setLoadFailed(true);
+    } finally {
+      setIsLoading(false);
     }
-  }, [isAuthenticated, isLoading, user, navigate]);
+  }, [userId, isAllowed]);
 
-  if (!isAuthenticated || (user && user.role !== 'barangay-official')) {
-    return null;
-  }
+  useEffect(() => {
+    loadReports();
+  }, [loadReports]);
+
+  const periodReports = useMemo(() => {
+    const start = period ? Date.now() - period * DAY : 0;
+    return reports.filter(report => !period || new Date(report.created_at ?? 0).getTime() >= start);
+  }, [reports, period]);
+
+  if (!isAllowed) return null;
+
+  const listedReports = periodReports.filter(report => statusFilter === 'all' || report.status === statusFilter);
+  const countStatus = (...statuses: ReportStatus[]) => periodReports.filter(report => statuses.includes(report.status)).length;
+
+  const cards = [
+    { label: 'Reports', value: periodReports.length, icon: FileText, color: 'bg-blue-100 text-blue-600' },
+    { label: 'Waiting for review', value: countStatus('pending'), icon: AlertTriangle, color: 'bg-yellow-100 text-yellow-600' },
+    { label: 'In progress', value: countStatus('under_review', 'investigating', 'referred'), icon: Clock, color: 'bg-purple-100 text-purple-600' },
+    { label: 'Resolved', value: countStatus('resolved'), icon: CheckCircle2, color: 'bg-green-100 text-green-600' }
+  ];
+
+  const handleStatusChange = async (reportId: string, status: ReportStatus) => {
+    setSavingId(reportId);
+    try {
+      await incidentReportsService.updateStatus(reportId, status);
+      setReports(prev => prev.map(report =>
+        report.id === reportId ? { ...report, status, status_updated_at: new Date().toISOString() } : report
+      ));
+      toast.success('Status updated');
+    } catch (error) {
+      console.error('Error updating status:', error);
+      toast.error('The status was not saved. Please try again.');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleExport = () => {
+    // The byte order mark makes Excel read the file as UTF-8.
+    const url = URL.createObjectURL(new Blob(['\ufeff', reportsToCsv(listedReports)], { type: 'text/csv' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'bantay-hustisya-reports.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const selectClass = 'bg-white border border-gray-300 py-2 px-3 rounded-md text-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500';
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="mb-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
           <h1 className="text-2xl md:text-3xl font-bold text-gray-900">Barangay Justice Dashboard</h1>
-          <p className="mt-1 text-gray-500">
-            Monitor reports, track patterns, and improve justice services in your community
-          </p>
-          <p className="mt-3 inline-block rounded bg-yellow-100 px-3 py-1 text-sm text-yellow-800">
-            Sample data. These figures are not real reports.
-          </p>
+          <p className="mt-1 text-gray-500">Review reports and keep citizens updated on their status</p>
+          {isDemoSession(userId) && (
+            <p className="mt-3 inline-block rounded bg-yellow-100 px-3 py-1 text-sm text-yellow-800">
+              Demo mode. These are sample reports, plus any you submit before reloading the page.
+            </p>
+          )}
         </div>
-
-        {/* Overview Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
-          <div className="bg-white rounded-lg shadow p-6">
-            <div className="flex items-center">
-              <div className="bg-blue-100 p-3 rounded-lg">
-                <FileText className="h-6 w-6 text-blue-600" />
-              </div>
-              <div className="ml-4">
-                <h2 className="text-sm font-medium text-gray-500">Total Reports</h2>
-                <p className="text-2xl font-bold text-gray-900">{incidentData.totalReports}</p>
-              </div>
-            </div>
-            <div className="mt-4 flex items-center justify-between">
-              <div className="text-sm text-gray-500">
-                +8% from previous month
-              </div>
-              <div className="text-sm text-blue-600 font-medium cursor-pointer hover:text-blue-800">
-                View all
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-lg shadow p-6">
-            <div className="flex items-center">
-              <div className="bg-yellow-100 p-3 rounded-lg">
-                <AlertTriangle className="h-6 w-6 text-yellow-600" />
-              </div>
-              <div className="ml-4">
-                <h2 className="text-sm font-medium text-gray-500">Open Cases</h2>
-                <p className="text-2xl font-bold text-gray-900">
-                  {incidentData.recentReports.filter(r => r.status !== 'resolved').length}
-                </p>
-              </div>
-            </div>
-            <div className="mt-4 flex items-center justify-between">
-              <div className="text-sm text-gray-500">
-                Requires attention
-              </div>
-              <div className="text-sm text-blue-600 font-medium cursor-pointer hover:text-blue-800">
-                Prioritize
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-lg shadow p-6">
-            <div className="flex items-center">
-              <div className="bg-green-100 p-3 rounded-lg">
-                <CheckCircle2 className="h-6 w-6 text-green-600" />
-              </div>
-              <div className="ml-4">
-                <h2 className="text-sm font-medium text-gray-500">Resolved</h2>
-                <p className="text-2xl font-bold text-gray-900">
-                  {incidentData.recentReports.filter(r => r.status === 'resolved').length}
-                </p>
-              </div>
-            </div>
-            <div className="mt-4 flex items-center justify-between">
-              <div className="text-sm text-gray-500">
-                86% resolution rate
-              </div>
-              <div className="text-sm text-blue-600 font-medium cursor-pointer hover:text-blue-800">
-                View details
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-lg shadow p-6">
-            <div className="flex items-center">
-              <div className="bg-red-100 p-3 rounded-lg">
-                <Map className="h-6 w-6 text-red-600" />
-              </div>
-              <div className="ml-4">
-                <h2 className="text-sm font-medium text-gray-500">Hotspot Areas</h2>
-                <p className="text-2xl font-bold text-gray-900">3</p>
-              </div>
-            </div>
-            <div className="mt-4 flex items-center justify-between">
-              <div className="text-sm text-gray-500">
-                Needs intervention
-              </div>
-              <div className="text-sm text-blue-600 font-medium cursor-pointer hover:text-blue-800">
-                View map
-              </div>
-            </div>
-          </div>
+        <div className="flex gap-2">
+          <select aria-label="Period" value={period} onChange={e => setPeriod(Number(e.target.value))} className={selectClass}>
+            {periods.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+          <button type="button" onClick={loadReports} disabled={isLoading} aria-label="Refresh" title="Refresh" className="p-2 text-gray-500 hover:text-blue-600 disabled:opacity-50">
+            <RefreshCw className={`h-5 w-5 ${isLoading ? 'animate-spin' : ''}`} />
+          </button>
         </div>
+      </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-          {/* Recent Reports */}
-          <div className="bg-white rounded-lg shadow col-span-2">
-            <div className="p-6 border-b border-gray-200">
-              <div className="flex justify-between items-center">
-                <h2 className="text-lg font-semibold text-gray-900">Recent Reports</h2>
-                <div className="flex space-x-2">
-                  <button className="p-2 text-gray-500 hover:text-blue-600 transition-colors">
-                    <RefreshCw className="h-5 w-5" />
-                  </button>
-                  <button className="p-2 text-gray-500 hover:text-blue-600 transition-colors">
-                    <Download className="h-5 w-5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Report ID
-                    </th>
-                    <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Type
-                    </th>
-                    <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Location
-                    </th>
-                    <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Date
-                    </th>
-                    <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Status
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {incidentData.recentReports.map((report) => (
-                    <tr key={report.id} className="hover:bg-gray-50 cursor-pointer">
-                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-blue-600">
-                        {report.id}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                        {formatIncidentType(report.type)}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                        {report.location}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                        {report.date}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span className={`px-2 py-1 text-xs rounded-full ${getStatusBadge(report.status)}`}>
-                          {formatStatus(report.status)}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="p-4 border-t border-gray-200 text-center">
-              <button className="text-sm text-blue-600 hover:text-blue-800 font-medium">
-                View all reports
-              </button>
+      {loadFailed && (
+        <p role="alert" className="mb-6 rounded bg-red-50 p-4 text-red-800">
+          Could not load the latest reports. Check your connection, then refresh.
+        </p>
+      )}
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6 mb-6">
+        {cards.map(({ label, value, icon: Icon, color }) => (
+          <div key={label} className="bg-white rounded-lg shadow p-4 lg:p-6 flex items-center">
+            <div className={`p-3 rounded-lg hidden sm:block mr-4 ${color}`}><Icon className="h-6 w-6" /></div>
+            <div>
+              <h2 className="text-sm font-medium text-gray-500">{label}</h2>
+              <p className="text-2xl font-bold text-gray-900">{value}</p>
             </div>
           </div>
+        ))}
+      </div>
 
-          {/* Incident Types */}
-          <div className="bg-white rounded-lg shadow">
-            <div className="p-6 border-b border-gray-200">
-              <div className="flex justify-between items-center">
-                <h2 className="text-lg font-semibold text-gray-900">Incident Types</h2>
-                <div className="relative">
-                  <select
-                    className="appearance-none bg-white border border-gray-300 py-1 px-3 pr-8 rounded-md text-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-                    value={timeRange}
-                    onChange={(e) => setTimeRange(e.target.value)}
-                  >
-                    <option value="weekly">This Week</option>
-                    <option value="monthly">This Month</option>
-                    <option value="yearly">This Year</option>
-                  </select>
-                  <ChevronDown className="absolute right-2 top-2 h-4 w-4 text-gray-500 pointer-events-none" />
-                </div>
-              </div>
-            </div>
-            <div className="p-6">
-              <div className="space-y-4">
-                {incidentData.byType.map((item) => (
-                  <div key={item.type}>
-                    <div className="flex justify-between mb-1">
-                      <span className="text-sm font-medium text-gray-700">
-                        {formatIncidentType(item.type)}
-                      </span>
-                      <span className="text-sm text-gray-500">{item.count} cases</span>
-                    </div>
-                    <div className="w-full bg-gray-200 rounded-full h-2.5">
-                      <div 
-                        className="bg-blue-600 h-2.5 rounded-full" 
-                        style={{ width: `${item.percent}%` }}
-                      ></div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="mt-6 pt-6 border-t border-gray-200">
-                <h3 className="text-sm font-medium text-gray-700 mb-4">Locations with Most Incidents</h3>
-                <div className="space-y-4">
-                  {incidentData.byLocation.map((item) => (
-                    <div key={item.location}>
-                      <div className="flex justify-between mb-1">
-                        <span className="text-sm font-medium text-gray-700">
-                          {item.location}
-                        </span>
-                        <span className="text-sm text-gray-500">{item.count} cases</span>
-                      </div>
-                      <div className="w-full bg-gray-200 rounded-full h-2.5">
-                        <div 
-                          className="bg-red-500 h-2.5 rounded-full" 
-                          style={{ width: `${item.percent}%` }}
-                        ></div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Service Performance */}
-        <div className="bg-white rounded-lg shadow mb-6">
-          <div className="p-6 border-b border-gray-200">
-            <div className="flex justify-between items-center">
-              <h2 className="text-lg font-semibold text-gray-900">Legal Service Performance</h2>
-              <button className="px-3 py-1.5 bg-blue-50 text-blue-600 rounded text-sm font-medium hover:bg-blue-100 transition-colors flex items-center">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="bg-white rounded-lg shadow lg:col-span-2 self-start min-w-0">
+          <div className="p-6 border-b border-gray-200 flex flex-wrap justify-between items-center gap-3">
+            <h2 className="text-lg font-semibold text-gray-900">Reports</h2>
+            <div className="flex gap-2">
+              <select
+                aria-label="Filter by status"
+                value={statusFilter}
+                onChange={e => setStatusFilter(e.target.value as ReportStatus | 'all')}
+                className={selectClass}
+              >
+                <option value="all">All statuses</option>
+                {reportStatuses.map(status => <option key={status} value={status}>{formatLabel(status)}</option>)}
+              </select>
+              <button
+                type="button"
+                onClick={handleExport}
+                disabled={listedReports.length === 0}
+                className="px-3 py-2 bg-blue-50 text-blue-600 rounded text-sm font-medium hover:bg-blue-100 disabled:opacity-50 flex items-center"
+              >
                 <Download className="h-4 w-4 mr-1" />
-                Export Report
+                Export CSV
               </button>
             </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Service Provider
-                  </th>
-                  <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    User Rating
-                  </th>
-                  <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Cases Handled
-                  </th>
-                  <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Avg. Wait Time
-                  </th>
-                  <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Performance
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {incidentData.serviceData.map((service) => (
-                  <tr key={service.name}>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                      {service.name}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                      <div className="flex items-center">
-                        <div className="flex">
-                          {[...Array(5)].map((_, i) => (
-                            <Star 
-                              key={i} 
-                              className={`h-4 w-4 ${i < Math.floor(service.ratings) ? 'text-yellow-500' : 'text-gray-300'}`} 
-                              fill={i < Math.floor(service.ratings) ? 'currentColor' : 'none'} 
-                            />
-                          ))}
-                        </div>
-                        <span className="ml-2">{service.ratings}</span>
+
+          {listedReports.length === 0 ? (
+            <p className="p-6 text-gray-500">{isLoading ? 'Loading reports...' : 'No reports match these filters.'}</p>
+          ) : (
+            <ul className="divide-y divide-gray-200">
+              {listedReports.slice(0, visibleRows).map(report => {
+                const isOpen = openReportId === report.id;
+                return (
+                  <li key={report.id}>
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenReportId(isOpen ? null : report.id)}
+                      className="w-full text-left px-6 py-4 hover:bg-gray-50 flex items-center justify-between gap-4"
+                    >
+                      <span className="min-w-0">
+                        <span className="block font-medium text-gray-900">{formatLabel(report.type)}</span>
+                        <span className="block text-sm text-gray-500 break-words">
+                          {report.location} · {report.created_at && new Date(report.created_at).toLocaleDateString()}
+                        </span>
+                      </span>
+                      <span className={`px-2 py-1 text-xs rounded-full whitespace-nowrap ${statusBadges[report.status]}`}>
+                        {formatLabel(report.status)}
+                      </span>
+                    </button>
+                    {isOpen && (
+                      <div className="px-6 pb-6 bg-gray-50 pt-4">
+                        <dl className="grid sm:grid-cols-2 gap-4 text-sm">
+                          <div className="sm:col-span-2"><Detail label="What happened">{report.description}</Detail></div>
+                          <Detail label="Incident date">{formatDate(report.incident_date)}</Detail>
+                          <Detail label="Submitted">{formatDate(report.created_at)}</Detail>
+                          <Detail label="Officer">{report.officer_info || 'Not given'}</Detail>
+                          <Detail label="Witnesses">{report.witnesses || 'Not given'}</Detail>
+                          <Detail label="Reported by">
+                            {report.is_anonymous ? 'Anonymous' : report.reporter ? `${report.reporter.name} (${report.reporter.email})` : 'Name not available'}
+                          </Detail>
+                          <Detail label="Report ID"><span className="font-mono break-all">{report.id}</span></Detail>
+                        </dl>
+                        <label className="mt-4 flex flex-wrap items-center gap-2 text-sm font-medium text-gray-700">
+                          Status
+                          <select
+                            value={report.status}
+                            disabled={savingId === report.id}
+                            onChange={e => handleStatusChange(report.id, e.target.value as ReportStatus)}
+                            className={selectClass}
+                          >
+                            {reportStatuses.map(status => <option key={status} value={status}>{formatLabel(status)}</option>)}
+                          </select>
+                          <span className="font-normal text-gray-500">The person who reported this can see the status.</span>
+                        </label>
                       </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                      {service.cases}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                      {service.waitTime}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="w-full bg-gray-200 rounded-full h-2.5">
-                        <div 
-                          className={`h-2.5 rounded-full ${
-                            service.ratings > 4.5 ? 'bg-green-500' : 
-                            service.ratings > 4.0 ? 'bg-blue-500' : 
-                            service.ratings > 3.5 ? 'bg-yellow-500' : 'bg-red-500'
-                          }`} 
-                          style={{ width: `${(service.ratings / 5) * 100}%` }}
-                        ></div>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {listedReports.length > visibleRows && (
+            <div className="p-4 border-t border-gray-200 text-center">
+              <button type="button" onClick={() => setVisibleRows(rows => rows + ROWS_PER_PAGE)} className="text-sm text-blue-600 hover:text-blue-800 font-medium">
+                Show more ({listedReports.length - visibleRows} left)
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Action Items */}
-        <div className="bg-white rounded-lg shadow overflow-hidden">
-          <div className="p-6 border-b border-gray-200">
-            <h2 className="text-lg font-semibold text-gray-900">Recommended Actions</h2>
-          </div>
-          <div className="p-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="bg-yellow-50 p-4 rounded-lg border border-yellow-200">
-                <div className="flex items-start">
-                  <AlertTriangle className="h-5 w-5 text-yellow-500 mt-0.5 mr-3" />
-                  <div>
-                    <h3 className="text-sm font-medium text-gray-900">Hotspot Alert: Barangay Commonwealth</h3>
-                    <p className="mt-1 text-sm text-gray-600">
-                      25% increase in warrantless arrests reported in the past month. Consider increasing legal aid presence and community education.
-                    </p>
-                    <button className="mt-3 text-sm text-blue-600 font-medium hover:text-blue-800">
-                      View detailed report
-                    </button>
-                  </div>
-                </div>
-              </div>
-              
-              <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
-                <div className="flex items-start">
-                  <Users className="h-5 w-5 text-blue-500 mt-0.5 mr-3" />
-                  <div>
-                    <h3 className="text-sm font-medium text-gray-900">Legal Aid Gap Detected</h3>
-                    <p className="mt-1 text-sm text-gray-600">
-                      Eastern sector of the barangay lacks accessible legal services. Consider mobile PAO scheduling or community paralegal training.
-                    </p>
-                    <button className="mt-3 text-sm text-blue-600 font-medium hover:text-blue-800">
-                      Schedule resource allocation meeting
-                    </button>
-                  </div>
-                </div>
-              </div>
-              
-              <div className="bg-green-50 p-4 rounded-lg border border-green-200">
-                <div className="flex items-start">
-                  <CheckCircle2 className="h-5 w-5 text-green-500 mt-0.5 mr-3" />
-                  <div>
-                    <h3 className="text-sm font-medium text-gray-900">Success Story: Rights Education Impact</h3>
-                    <p className="mt-1 text-sm text-gray-600">
-                      Areas with legal rights workshops show 40% fewer illegal detention reports. Consider expanding the program to other sectors.
-                    </p>
-                    <button className="mt-3 text-sm text-blue-600 font-medium hover:text-blue-800">
-                      View education resources
-                    </button>
-                  </div>
-                </div>
-              </div>
-              
-              <div className="bg-red-50 p-4 rounded-lg border border-red-200">
-                <div className="flex items-start">
-                  <Clock className="h-5 w-5 text-red-500 mt-0.5 mr-3" />
-                  <div>
-                    <h3 className="text-sm font-medium text-gray-900">Response Time Alert</h3>
-                    <p className="mt-1 text-sm text-gray-600">
-                      Average wait time for legal assistance has increased to 3.5 days. Target response time is 2 days or less.
-                    </p>
-                    <button className="mt-3 text-sm text-blue-600 font-medium hover:text-blue-800">
-                      Implement response plan
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
+        <div className="space-y-6">
+          <Breakdown title="Incident types" values={periodReports.map(report => formatLabel(report.type))} barColor="bg-blue-600" />
+          <Breakdown title="Locations" values={periodReports.map(report => cityOf(report.location))} barColor="bg-red-500" />
         </div>
       </div>
     </div>

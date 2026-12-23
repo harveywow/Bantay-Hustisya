@@ -11,6 +11,7 @@ import LegalAidMapPage from './pages/LegalAidMapPage';
 import DashboardPage from './pages/DashboardPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
+import TrackReportPage from './pages/TrackReportPage';
 import NotFoundPage from './pages/NotFoundPage';
 
 function App() {
@@ -25,6 +26,7 @@ function App() {
                 <Route path="/" element={<HomePage />} />
                 <Route path="/legal-rights" element={<LegalRightsPage />} />
                 <Route path="/report-incident" element={<IncidentReportPage />} />
+                <Route path="/track-report" element={<TrackReportPage />} />
                 <Route path="/legal-aid-map" element={<LegalAidMapPage />} />
                 <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/login" element={<LoginPage />} />

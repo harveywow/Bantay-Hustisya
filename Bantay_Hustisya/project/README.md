@@ -19,7 +19,12 @@ With no Supabase settings the app runs in demo mode: the demo accounts on the lo
 3. New accounts are always citizens. Promote officials from the Supabase SQL editor:
    `update public.users set role = 'barangay-official' where email = '...';`
 
-Do not collect real reports before the last migration (`secure_reports`) is applied. Without it, anyone with the public key can read every report.
+Do not collect real reports before every migration is applied. Without `secure_reports`, anyone with the public key can read every report.
+
+## Who sees what
+
+- Citizens see their own reports. Anyone with a Report ID can check that report's status and dates on `/track-report`.
+- Legal aid, barangay officials and admins see all reports on `/dashboard` and can change only the status.
 
 ## Checks
 

@@ -39,6 +39,7 @@ export type Database = {
           officer_info: string | null;
           witnesses: string | null;
           incident_date: string | null;
+          status_updated_at: string | null;
           created_at: string | null;
         };
       };
