@@ -5,6 +5,7 @@ export type Language = 'en' | 'fil';
 type LanguageContextType = {
   language: Language;
   toggleLanguage: () => void;
+  t: (english: string, filipino: string) => string;
 };
 
 const STORAGE_KEY = 'bantay-hustisya-language';
@@ -30,9 +31,10 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [language]);
 
   const toggleLanguage = () => setLanguage(prev => (prev === 'en' ? 'fil' : 'en'));
+  const t = (english: string, filipino: string) => (language === 'en' ? english : filipino);
 
   return (
-    <LanguageContext.Provider value={{ language, toggleLanguage }}>
+    <LanguageContext.Provider value={{ language, toggleLanguage, t }}>
       {children}
     </LanguageContext.Provider>
   );

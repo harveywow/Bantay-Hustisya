@@ -3,6 +3,7 @@ import type { Language } from '../contexts/LanguageContext';
 export const legalRightsData = [
   {
     id: 1,
+    title: { en: "I'm at a police checkpoint", fil: "Nasa checkpoint ako" },
     question: "What are my rights during a police checkpoint?",
     questionFil: "Ano ang mga karapatan ko sa police checkpoint?",
     keywords: ['checkpoint', 'vehicle inspection', 'tsekpoint'],
@@ -11,6 +12,7 @@ export const legalRightsData = [
   },
   {
     id: 2,
+    title: { en: "I'm being arrested", fil: "Inaaresto ako" },
     question: "What are my rights upon arrest?",
     questionFil: "Ano ang mga karapatan ko kapag inaresto ako?",
     keywords: ['arrest', 'aresto', 'inaresto', 'inaaresto', 'huli', 'hinuli', 'nahuli', 'dakip', 'dinakip'],
@@ -19,6 +21,7 @@ export const legalRightsData = [
   },
   {
     id: 3,
+    title: { en: "I'm being held or detained", fil: "Nakakulong o nakadetine ako" },
     question: "What are my rights during detention?",
     questionFil: "Ano ang mga karapatan ko habang nakadetine?",
     keywords: ['detention', 'detain', 'jail', 'prison', 'custody', 'detine', 'nakadetine', 'detensyon', 'kulong', 'kinulong', 'ikinulong', 'nakakulong', 'nakulong', 'bilanggo'],
@@ -27,14 +30,16 @@ export const legalRightsData = [
   },
   {
     id: 4,
+    title: { en: "They want to search my home or things", fil: "Gusto nilang maghalughog" },
     question: "What are my rights during a search and seizure operation?",
     questionFil: "Ano ang mga karapatan ko kapag may paghahalughog at pagsamsam?",
-    keywords: ['search', 'raid', 'warrant', 'seiz', 'halughog', 'hinalughog', 'paghahalughog', 'samsam', 'sinamsam', 'kinapkapan'],
+    keywords: ['search', 'raid', 'warrant', 'seiz', 'halughog', 'halughug', 'hinalughug', 'hinalughog', 'paghahalughog', 'samsam', 'sinamsam', 'kinapkapan'],
     answer: "During a search and seizure operation, you have the right to:\n1. Be shown a valid search warrant before the search is conducted\n2. Be present during the search and have witnesses if possible\n3. Ensure that only items listed in the warrant are seized\n4. Receive a copy of the inventory of seized items\n5. Challenge the legality of the search and seizure in court",
     answerFil: "Sa operasyon ng paghahalughog at pagsamsam, ikaw ay may mga sumusunod na karapatan:\n1. Makita ang wastong search warrant bago magsagawa ng paghahalughog\n2. Manatili sa lugar habang isinasagawa ang paghahalughog at magkaroon ng mga saksi kung maaari\n3. Tiyakin na ang mga bagay lamang na nakalista sa warrant ang kinukuha\n4. Tumanggap ng kopya ng imbentaryo ng mga nakuhang bagay\n5. Hamunin ang legalidad ng paghahalughog at pagsamsam sa korte"
   },
   {
     id: 5,
+    title: { en: "It's an anti-terrorism operation", fil: "Operasyon ito laban sa terorismo" },
     question: "What are my rights during an anti-terrorism operation?",
     questionFil: "Ano ang mga karapatan ko sa operasyon laban sa terorismo?",
     keywords: ['terror', 'anti-terror', 'teroris'],
@@ -46,17 +51,14 @@ export const legalRightsData = [
 // Checked in this order when a question matches two topics equally.
 const topicPriority = [5, 1, 2, 3, 4];
 
-const fallback = {
-  en: "I can only answer questions about checkpoints, arrests, detention, searches and anti-terrorism operations. Try asking \"What are my rights upon arrest?\"\n\nFor anything else, please ask a lawyer or the Public Attorney's Office (PAO).",
-  fil: "Mga tanong lang tungkol sa checkpoint, pag-aresto, detensyon, paghahalughog at operasyon laban sa terorismo ang kaya kong sagutin. Subukang itanong: \"Ano ang mga karapatan ko kapag inaresto ako?\"\n\nPara sa iba pang tanong, kumonsulta sa abogado o sa Public Attorney's Office (PAO)."
-};
-
 // Keywords match from the start of a word, so "search" does not match "research".
 const countMatches = (question: string, keywords: string[]) =>
   keywords.filter(keyword => new RegExp(`\\b${keyword}`, 'i').test(question)).length;
 
-export const answerQuestion = (question: string, language: Language): string => {
-  let best: (typeof legalRightsData)[number] | undefined;
+export type RightsTopic = (typeof legalRightsData)[number];
+
+export const findTopic = (question: string): RightsTopic | null => {
+  let best: RightsTopic | null = null;
   let bestCount = 0;
   for (const id of topicPriority) {
     const topic = legalRightsData.find(item => item.id === id)!;
@@ -66,6 +68,12 @@ export const answerQuestion = (question: string, language: Language): string => 
       bestCount = count;
     }
   }
-  if (!best) return fallback[language];
-  return language === 'en' ? best.answer : best.answerFil;
+  return best;
 };
+
+// Answers are an intro line followed by numbered lines.
+export const rightsOf = (topic: RightsTopic, language: Language) =>
+  (language === 'en' ? topic.answer : topic.answerFil)
+    .split('\n')
+    .slice(1)
+    .map(line => line.replace(/^\d+\.\s*/, ''));

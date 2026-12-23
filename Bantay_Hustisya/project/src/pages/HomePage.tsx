@@ -1,216 +1,139 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
-import { Scale, FileText, MapPin, ChevronRight } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, Phone } from 'lucide-react';
+import { StatusStamp } from '../components/ui';
+import { useLanguage } from '../contexts/LanguageContext';
+import { legalRightsData } from '../lib/legalRights';
+import { incidentTypeKeys, incidentTypes, statuses } from '../lib/reports';
+import type { ReportStatus } from '../lib/reports';
+
+const path: ReportStatus[] = ['pending', 'under_review', 'investigating', 'resolved'];
 
 const HomePage: React.FC = () => {
+  const { t, language } = useLanguage();
+  const navigate = useNavigate();
+
+  const contacts = [
+    { name: t('Emergency', 'Emergency'), number: '911', use: t('You or someone else is in danger now.', 'Nasa panganib ka o ang iba ngayon.') },
+    { name: 'Commission on Human Rights', number: '(02) 8294-8704', use: t('File an official human rights complaint.', 'Maghain ng opisyal na reklamo sa karapatang pantao.') },
+    { name: "Public Attorney's Office", number: '(02) 8929-9436', use: t('Ask for a free government lawyer.', 'Humingi ng libreng abogado ng gobyerno.') }
+  ];
+
   return (
-    <div className="flex flex-col">
-      {/* Hero Section */}
-      <section className="relative bg-gradient-to-r from-blue-900 via-blue-800 to-blue-900 py-20 overflow-hidden">
-        <div className="absolute inset-0 bg-pattern opacity-10"></div>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          <div className="md:flex md:items-center md:space-x-10">
-            <div className="md:w-1/2 mb-10 md:mb-0">
-              <h1 className="text-4xl md:text-5xl font-bold text-white leading-tight">
-                Bantay Hustisya
-                <span className="block text-xl md:text-2xl font-normal mt-2 text-blue-200">
-                  Justice Watch for all Filipinos
-                </span>
-              </h1>
-              <p className="mt-6 text-lg text-blue-100 max-w-2xl">
-                Empowering Filipino citizens with legal knowledge, resources, and tools to protect their rights and hold authorities accountable.
-              </p>
-              <div className="mt-8 flex flex-wrap gap-4">
-                <Link
-                  to="/legal-rights"
-                  className="px-6 py-3 bg-white text-blue-800 rounded-md font-medium text-base hover:bg-blue-50 transition-colors shadow-lg flex items-center"
-                >
-                  <Scale className="mr-2 h-5 w-5" />
-                  Know Your Rights
-                  <ChevronRight className="ml-1 h-4 w-4" />
-                </Link>
-                <Link
-                  to="/report-incident"
-                  className="px-6 py-3 bg-red-600 text-white rounded-md font-medium text-base hover:bg-red-700 transition-colors shadow-lg flex items-center"
-                >
-                  <FileText className="mr-2 h-5 w-5" />
-                  Report Incident
-                  <ChevronRight className="ml-1 h-4 w-4" />
-                </Link>
-              </div>
-            </div>
-            <div className="md:w-1/2 flex justify-center">
-              <div className="relative w-full max-w-md">
-                <div className="absolute inset-0 bg-blue-700 rounded-xl transform rotate-3 scale-105 opacity-50"></div>
-                <img
-                  src="/Attachment-1.jpeg"
-                  alt="Lady Justice statue with scales representing justice and legal rights in the Philippines"
-                  className="relative z-10 rounded-xl shadow-2xl object-cover w-full h-80 md:h-96"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Feature Section */}
-      <section className="py-16 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-12">
-            <h2 className="text-3xl font-bold text-gray-900">How Bantay Hustisya Helps You</h2>
-            <p className="mt-4 text-lg text-gray-600 max-w-3xl mx-auto">
-              Our platform provides essential tools to empower citizens, connect them with legal resources, and improve accountability.
+    <>
+      <section className="overflow-hidden bg-pink">
+        <div className="page grid items-center gap-12 py-12 lg:grid-cols-[1fr_1.05fr] lg:py-20">
+          <div>
+            <h1 className="!text-[clamp(2.75rem,7vw,5rem)] !leading-[0.95]">
+              {t('Abused by the police? Put it on record.', 'Inabuso ng pulis? Itala natin.')}
+            </h1>
+            <p className="mt-6 max-w-[48ch] text-lg">
+              {t(
+                'Write down what happened, with or without your name. You get a Report ID so you can check whether it has been read and what happened next.',
+                'Isulat ang nangyari, may pangalan man o wala. Bibigyan ka ng Report ID para makita kung may nagsuri na at ano ang sumunod na hakbang.'
+              )}
             </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Link to="/report-incident" className="btn-stamp">{t('Report an incident', 'Magsumbong')}</Link>
+              <Link to="/track-report" className="btn">{t('Track a report', 'Subaybayan ang ulat')}</Link>
+            </div>
           </div>
 
-          <div className="grid md:grid-cols-3 gap-8 mt-10">
-            <div className="bg-blue-50 rounded-xl p-6 shadow-md transition-transform hover:translate-y-[-4px]">
-              <div className="h-12 w-12 bg-blue-600 rounded-lg text-white flex items-center justify-center mb-4">
-                <Scale className="h-6 w-6" />
+          {/* The report form, with its pink and yellow copies underneath */}
+          <div className="relative mb-6 mr-6 sm:mr-10">
+            <div className="absolute inset-0 translate-x-6 translate-y-6 rotate-2 border-2 border-ink bg-yellow sm:translate-x-9" />
+            <div className="absolute inset-0 translate-x-3 translate-y-3 rotate-1 border-2 border-ink bg-pink-light sm:translate-x-5" />
+            <div className="sheet relative">
+              <div className="box border-b-2 !border-ink">
+                <p className="display text-2xl">{t('What happened?', 'Ano ang nangyari?')}</p>
+                <p className="text-ink-soft">{t('Choose one to start your report.', 'Pumili ng isa para simulan ang ulat.')}</p>
               </div>
-              <h3 className="text-xl font-semibold text-gray-900 mb-2">Alam Mo Ba? (Legal Rights)</h3>
-              <p className="text-gray-600">
-                Learn about your legal rights during police encounters, arrests, and legal proceedings through our interactive assistant.
+              <ul className="grid sm:grid-cols-2">
+                {incidentTypeKeys.map(type => (
+                  <li key={type} className="border-b border-ink-line sm:odd:border-r">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/report-incident', { state: { type } })}
+                      className="group flex min-h-[56px] w-full items-center gap-3 px-4 py-2 text-left font-semibold text-ink hover:bg-ink-wash sm:px-5"
+                    >
+                      <span className="flex h-5 w-5 flex-none items-center justify-center border-2 border-ink font-typed text-lg font-bold leading-none text-transparent group-hover:text-stamp">
+                        x
+                      </span>
+                      {incidentTypes[type][language]}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="px-4 py-3 text-sm text-ink-soft sm:px-5">
+                {t('No account needed.', 'Hindi kailangan ng account.')}
               </p>
-              <Link to="/legal-rights" className="mt-4 inline-flex items-center text-blue-600 font-medium hover:text-blue-800">
-                Learn more
-                <ChevronRight className="ml-1 h-4 w-4" />
-              </Link>
-            </div>
-
-            <div className="bg-blue-50 rounded-xl p-6 shadow-md transition-transform hover:translate-y-[-4px]">
-              <div className="h-12 w-12 bg-red-600 rounded-lg text-white flex items-center justify-center mb-4">
-                <FileText className="h-6 w-6" />
-              </div>
-              <h3 className="text-xl font-semibold text-gray-900 mb-2">Taga-Sumbong (Incident Reporter)</h3>
-              <p className="text-gray-600">
-                Securely and anonymously report incidents of police misconduct, rights violations, or harassment with our protected system.
-              </p>
-              <Link to="/report-incident" className="mt-4 inline-flex items-center text-blue-600 font-medium hover:text-blue-800">
-                Report an incident
-                <ChevronRight className="ml-1 h-4 w-4" />
-              </Link>
-            </div>
-
-            <div className="bg-blue-50 rounded-xl p-6 shadow-md transition-transform hover:translate-y-[-4px]">
-              <div className="h-12 w-12 bg-green-600 rounded-lg text-white flex items-center justify-center mb-4">
-                <MapPin className="h-6 w-6" />
-              </div>
-              <h3 className="text-xl font-semibold text-gray-900 mb-2">PAO Finder (Legal Aid Map)</h3>
-              <p className="text-gray-600">
-                Find the nearest Public Attorney's Office (PAO), legal aid clinics, and other resources to get immediate legal assistance.
-              </p>
-              <Link to="/legal-aid-map" className="mt-4 inline-flex items-center text-blue-600 font-medium hover:text-blue-800">
-                Find legal aid
-                <ChevronRight className="ml-1 h-4 w-4" />
-              </Link>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Impact Section */}
-      <section className="py-16 bg-gray-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="md:flex md:items-center md:space-x-10">
-            <div className="md:w-1/2 mb-10 md:mb-0">
-              <div className="relative">
-                <div className="absolute inset-0 bg-blue-600 rounded-xl transform -rotate-2 scale-105 opacity-20"></div>
-                <img
-                  src="/image copy copy copy.png"
-                  alt="Filipino community members celebrating together with flags, representing unity and collective action for justice"
-                  className="relative rounded-xl shadow-lg object-cover w-full h-80"
-                />
-              </div>
-            </div>
-            <div className="md:w-1/2">
-              <h2 className="text-3xl font-bold text-gray-900">Our Expected Impact</h2>
-              <div className="mt-8 space-y-6">
-                <div className="flex">
-                  <div className="flex-shrink-0">
-                    <div className="flex items-center justify-center h-10 w-10 rounded-md bg-blue-600 text-white">
-                      <span className="text-lg font-semibold">1</span>
-                    </div>
-                  </div>
-                  <div className="ml-4">
-                    <h3 className="text-lg font-medium text-gray-900">Increased Legal Awareness</h3>
-                    <p className="mt-1 text-gray-600">
-                      10,000+ citizens gain immediate access to their legal rights information in their local language.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex">
-                  <div className="flex-shrink-0">
-                    <div className="flex items-center justify-center h-10 w-10 rounded-md bg-blue-600 text-white">
-                      <span className="text-lg font-semibold">2</span>
-                    </div>
-                  </div>
-                  <div className="ml-4">
-                    <h3 className="text-lg font-medium text-gray-900">Transparent Accountability</h3>
-                    <p className="mt-1 text-gray-600">
-                      Create a safe way for citizens to report misconduct, making incidents verifiable and trackable.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex">
-                  <div className="flex-shrink-0">
-                    <div className="flex items-center justify-center h-10 w-10 rounded-md bg-blue-600 text-white">
-                      <span className="text-lg font-semibold">3</span>
-                    </div>
-                  </div>
-                  <div className="ml-4">
-                    <h3 className="text-lg font-medium text-gray-900">Improved Legal Aid Access</h3>
-                    <p className="mt-1 text-gray-600">
-                      Connect citizens to legal resources quickly, resulting in faster intervention and fewer unjust detentions.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex">
-                  <div className="flex-shrink-0">
-                    <div className="flex items-center justify-center h-10 w-10 rounded-md bg-blue-600 text-white">
-                      <span className="text-lg font-semibold">4</span>
-                    </div>
-                  </div>
-                  <div className="ml-4">
-                    <h3 className="text-lg font-medium text-gray-900">Data-Driven Governance</h3>
-                    <p className="mt-1 text-gray-600">
-                      Provide barangays and cities with real-time justice data to improve service delivery and accountability.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* CTA Section */}
-      <section className="py-16 bg-gradient-to-r from-blue-700 to-blue-900 text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <h2 className="text-3xl font-bold">Join Our Mission for Justice</h2>
-          <p className="mt-4 text-lg text-blue-100 max-w-3xl mx-auto">
-            Help build a safer, more accountable Philippines where every citizen knows their rights and has access to justice.
+      <section className="page grid gap-8 py-16 lg:grid-cols-[1fr_2fr] lg:gap-16">
+        <div>
+          <h2>{t('Know what they can and cannot do', 'Alamin ang puwede at hindi nila puwedeng gawin')}</h2>
+          <p className="mt-4 max-w-[45ch]">
+            {t('Pick the situation you are in. Each one is a short list you can read aloud.', 'Piliin ang sitwasyon mo. Maikling listahan ang bawat isa na puwede mong basahin nang malakas.')}
           </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-4">
-            <Link
-              to="/register"
-              className="px-6 py-3 bg-white text-blue-800 rounded-md font-medium text-base hover:bg-blue-50 transition-colors shadow-lg"
-            >
-              Register Now
-            </Link>
-            <Link
-              to="/legal-rights"
-              className="px-6 py-3 bg-transparent border-2 border-white text-white rounded-md font-medium text-base hover:bg-blue-800 transition-colors shadow-lg"
-            >
-              Learn More
-            </Link>
-          </div>
+        </div>
+        <ul className="border-t-2 border-ink">
+          {legalRightsData.map(topic => (
+            <li key={topic.id} className="border-b border-ink-line">
+              <Link
+                to="/legal-rights"
+                state={{ topicId: topic.id }}
+                className="flex min-h-[64px] items-center justify-between gap-4 py-3 text-lg font-bold text-ink hover:bg-ink-wash hover:pl-3 motion-safe:transition-[padding]"
+              >
+                {topic.title[language]}
+                <ArrowRight className="h-5 w-5 flex-none" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="bg-ink-wash">
+        <div className="page py-16">
+          <h2>{t('What happens to your report', 'Ano ang mangyayari sa ulat mo')}</h2>
+          <ol className="mt-8 grid gap-px border-2 border-ink bg-ink-line sm:grid-cols-2 lg:grid-cols-4">
+            {path.map(status => (
+              <li key={status} className="bg-white p-5 pb-7">
+                <div className="flex h-20 items-center"><StatusStamp status={status} large /></div>
+                <p className="mt-3">{statuses[status].description[language]}</p>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-5 max-w-[70ch]">
+            {t(
+              'A report here is not an official complaint. For that, go to the Commission on Human Rights.',
+              'Hindi opisyal na reklamo ang ulat dito. Para doon, pumunta sa Commission on Human Rights.'
+            )}
+          </p>
         </div>
       </section>
-    </div>
+
+      <section className="bg-yellow">
+        <div className="page py-16">
+          <h2>{t('Call someone now', 'Tumawag ngayon')}</h2>
+          <ul className="mt-8 grid gap-8 lg:grid-cols-3">
+            {contacts.map(contact => (
+              <li key={contact.number} className="border-t-2 border-ink pt-4">
+                <p className="font-bold text-ink">{contact.name}</p>
+                <a href={`tel:${contact.number.replace(/\D/g, '')}`} className="display my-2 flex items-center gap-3 text-4xl hover:text-stamp">
+                  <Phone className="h-6 w-6 flex-none" />
+                  {contact.number}
+                </a>
+                <p>{contact.use}</p>
+              </li>
+            ))}
+          </ul>
+          <Link to="/legal-aid-map" className="btn mt-10">{t('Find an office near you', 'Humanap ng malapit na tanggapan')}</Link>
+        </div>
+      </section>
+    </>
   );
 };
 

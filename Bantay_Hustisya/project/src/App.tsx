@@ -1,4 +1,5 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { useEffect } from 'react';
+import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './contexts/AuthContext';
 import { LanguageProvider } from './contexts/LanguageContext';
@@ -14,12 +15,21 @@ import RegisterPage from './pages/RegisterPage';
 import TrackReportPage from './pages/TrackReportPage';
 import NotFoundPage from './pages/NotFoundPage';
 
+const ScrollToTop = () => {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
+};
+
 function App() {
   return (
     <LanguageProvider>
       <AuthProvider>
         <Router>
-          <div className="flex flex-col min-h-screen bg-neutral-50">
+          <div className="flex flex-col min-h-screen bg-white">
+            <ScrollToTop />
             <Navbar />
             <main className="flex-grow">
               <Routes>

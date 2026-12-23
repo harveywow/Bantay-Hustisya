@@ -30,6 +30,7 @@ export type Database = {
         Row: {
           id: string;
           type: 'warrantless_arrest' | 'warrantless_search' | 'excessive_force' | 'illegal_detention' | 'harassment' | 'extortion' | 'planting_evidence' | 'other';
+          city: string | null;
           location: string;
           description: string;
           status: 'pending' | 'under_review' | 'investigating' | 'resolved' | 'referred';

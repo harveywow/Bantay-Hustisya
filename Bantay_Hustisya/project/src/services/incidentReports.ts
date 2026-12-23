@@ -1,64 +1,71 @@
 import { supabase } from '../lib/supabase';
-import type { IncidentReport, ReportStatus } from '../lib/reports';
+import { computeAnalytics, isOverdue, REVIEW_TARGET_DAYS } from '../lib/analytics';
+import type { Analytics, AnalyticsQuery } from '../lib/analytics';
+import { createDemoReports, demoHistory, demoReporters } from '../lib/demoData';
+import { CITY_NOT_GIVEN } from '../lib/reports';
+import type { IncidentReport, IncidentType, ReportStatus, StatusUpdate } from '../lib/reports';
 
 export type NewIncidentReport = Omit<IncidentReport, 'id' | 'created_at' | 'status' | 'status_updated_at'>;
 export type ReviewReport = IncidentReport & { reporter: { name: string; email: string } | null };
-export type TrackedReport = Pick<IncidentReport, 'status' | 'created_at' | 'status_updated_at'>;
+export type TrackedReport = { status: ReportStatus; created_at: string; updates: StatusUpdate[] };
+export type ReportFilters = {
+  from: string;
+  status: ReportStatus | 'overdue' | null;
+  type: IncidentType | null;
+  city: string | null;
+  search: string;
+};
 
-const PAGE_SIZE = 1000;
+export const PAGE_SIZE = 20;
+const EXPORT_PAGE_SIZE = 1000;
 
 // Demo accounts have no database session, so their reports stay in memory.
 export const isDemoSession = (userId?: string) => !supabase || !!userId?.startsWith('demo-');
 
-const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+let demoReports = createDemoReports();
 
-const demoReport = (
-  number: number,
-  submittedDaysAgo: number,
-  report: Pick<IncidentReport, 'type' | 'location' | 'description' | 'status'> & Partial<IncidentReport>
-): IncidentReport => ({
-  id: `demo-report-00${number}`,
-  reporter_id: null,
-  is_anonymous: true,
-  evidence_urls: null,
-  officer_info: null,
-  witnesses: null,
-  incident_date: daysAgo(submittedDaysAgo + 1),
-  created_at: daysAgo(submittedDaysAgo),
-  status_updated_at: report.status === 'pending' ? null : daysAgo(submittedDaysAgo - 1),
-  ...report
-});
+const filterDemoReports = (filters: ReportFilters): ReviewReport[] => {
+  const search = filters.search.trim().toLowerCase();
+  return demoReports
+    .filter(report =>
+      (report.created_at ?? '') >= filters.from &&
+      (!filters.status || (filters.status === 'overdue' ? isOverdue(report, Date.now()) : report.status === filters.status)) &&
+      (!filters.type || report.type === filters.type) &&
+      (!filters.city || (report.city ?? CITY_NOT_GIVEN) === filters.city) &&
+      (!search || [report.location, report.description, report.officer_info].some(text => text?.toLowerCase().includes(search))))
+    .map(report => ({
+      ...report,
+      reporter: demoReporters[report.reporter_id ?? ''] ?? null
+    }));
+};
 
-let demoReports: IncidentReport[] = [
-  demoReport(1, 2, {
-    type: 'warrantless_arrest',
-    location: 'Barangay Commonwealth, Quezon City',
-    description: 'I was arrested without being informed of my rights or the charges against me.',
-    status: 'under_review',
-    reporter_id: 'demo-citizen-001',
-    is_anonymous: false,
-    officer_info: 'Officer Badge #1234',
-    witnesses: 'John Doe (witness)'
-  }),
-  demoReport(2, 5, {
-    type: 'excessive_force',
-    location: 'Barangay Batasan Hills, Quezon City',
-    description: 'Officers used force during a routine checkpoint.',
-    status: 'investigating'
-  }),
-  demoReport(3, 12, {
-    type: 'harassment',
-    location: 'Tondo, Manila',
-    description: 'Officers keep asking my store for protection money.',
-    status: 'pending'
-  }),
-  demoReport(4, 45, {
-    type: 'warrantless_search',
-    location: 'Barangay Pinagbuhatan, Pasig City',
-    description: 'Our house was searched and no warrant was shown.',
-    status: 'resolved'
-  })
-];
+const queryReports = async (client: NonNullable<typeof supabase>, filters: ReportFilters, start: number, size: number) => {
+  let query = client
+    .from('incident_reports')
+    .select('*, reporter:users(name, email)', { count: 'exact' })
+    .gte('created_at', filters.from);
+  if (filters.status === 'overdue') {
+    const limit = new Date(Date.now() - REVIEW_TARGET_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    query = query.eq('status', 'pending').lt('created_at', limit);
+  } else if (filters.status) {
+    query = query.eq('status', filters.status);
+  }
+  if (filters.type) query = query.eq('type', filters.type);
+  if (filters.city === CITY_NOT_GIVEN) query = query.is('city', null);
+  else if (filters.city) query = query.eq('city', filters.city);
+  const search = filters.search.trim();
+  if (search) {
+    // Quoted so that commas and brackets in the search text are not read as filter syntax
+    const pattern = `"%${search.replace(/[\\"]/g, '\\$&')}%"`;
+    query = query.or(['location', 'description', 'officer_info'].map(column => `${column}.ilike.${pattern}`).join(','));
+  }
+  const { data, error, count } = await query
+    .order('created_at', { ascending: false })
+    .order('id')
+    .range(start, start + size - 1);
+  if (error) throw error;
+  return { reports: data as ReviewReport[], total: count ?? 0 };
+};
 
 export const incidentReportsService = {
   // Returns the new report's ID. Throws if the report could not be saved.
@@ -75,10 +82,7 @@ export const incidentReportsService = {
     // The ID is made here because an anonymous reporter cannot read the saved row back.
     const id = crypto.randomUUID();
     const { error } = await supabase.from('incident_reports').insert({ ...report, id, status: 'pending' });
-    if (error) {
-      console.error('Error saving report:', error);
-      throw new Error('Your report was not saved. Please try again.');
-    }
+    if (error) throw error;
     return id;
   },
 
@@ -96,59 +100,78 @@ export const incidentReportsService = {
     return data;
   },
 
-  // Every report, newest first. The database only returns them to officials.
-  getAllReports: async (userId: string): Promise<ReviewReport[]> => {
+  // The database only returns other people's reports to officials.
+  listReports: async (userId: string, filters: ReportFilters, page: number) => {
+    const start = page * PAGE_SIZE;
     if (!supabase || isDemoSession(userId)) {
-      return demoReports.map(report => ({
-        ...report,
-        reporter: report.reporter_id === 'demo-citizen-001'
-          ? { name: 'Joseph Dela Cruz', email: 'citizen@demo.com' }
-          : null
-      }));
+      const reports = filterDemoReports(filters);
+      return { reports: reports.slice(start, start + PAGE_SIZE), total: reports.length };
     }
+    return queryReports(supabase, filters, start, PAGE_SIZE);
+  },
 
-    // Supabase returns at most 1,000 rows per request.
-    const reports: ReviewReport[] = [];
+  // Every report that matches, for the CSV file
+  exportReports: async (userId: string, filters: ReportFilters): Promise<ReviewReport[]> => {
+    if (!supabase || isDemoSession(userId)) return filterDemoReports(filters);
+    const all: ReviewReport[] = [];
     for (;;) {
-      const { data, error } = await supabase
-        .from('incident_reports')
-        .select('*, reporter:users(name, email)')
-        .order('created_at', { ascending: false })
-        .order('id')
-        .range(reports.length, reports.length + PAGE_SIZE - 1);
-      if (error) throw error;
-      reports.push(...data);
-      if (data.length < PAGE_SIZE) return reports;
+      const { reports } = await queryReports(supabase, filters, all.length, EXPORT_PAGE_SIZE);
+      all.push(...reports);
+      if (reports.length < EXPORT_PAGE_SIZE) return all;
     }
   },
 
-  updateStatus: async (reportId: string, status: ReportStatus): Promise<void> => {
+  getAnalytics: async (userId: string, query: AnalyticsQuery): Promise<Analytics> => {
+    if (!supabase || isDemoSession(userId)) return computeAnalytics(demoReports, demoHistory, query);
+    const { data, error } = await supabase.rpc('get_report_analytics', {
+      p_from: query.from,
+      p_to: query.to,
+      p_bucket: query.bucket,
+      p_type: query.type,
+      p_city: query.city
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  getHistory: async (reportId: string): Promise<StatusUpdate[]> => {
+    if (!supabase || reportId.startsWith('demo-')) return demoHistory[reportId] ?? [];
+    const { data, error } = await supabase
+      .from('report_status_history')
+      .select('status, note, created_at')
+      .eq('report_id', reportId)
+      .order('created_at')
+      .order('id');
+    if (error) throw error;
+    return data;
+  },
+
+  // The note is shown to whoever tracks the report.
+  updateStatus: async (reportId: string, status: ReportStatus, note: string): Promise<void> => {
     if (!supabase || reportId.startsWith('demo-')) {
+      const created_at = new Date().toISOString();
+      demoHistory[reportId] = [...(demoHistory[reportId] ?? []), { status, note: note.trim() || null, created_at }];
       demoReports = demoReports.map(report =>
-        report.id === reportId ? { ...report, status, status_updated_at: new Date().toISOString() } : report
+        report.id === reportId ? { ...report, status, status_updated_at: created_at } : report
       );
       return;
     }
-
-    const { data, error } = await supabase
-      .from('incident_reports')
-      .update({ status })
-      .eq('id', reportId)
-      .select('id');
+    const { error } = await supabase.rpc('update_report_status', { p_report_id: reportId, p_status: status, p_note: note });
     if (error) throw error;
-    // Access rules skip rows silently, so no row back means nothing changed.
-    if (data.length === 0) throw new Error('Report not updated');
   },
 
   // Returns null when no report has this ID.
   trackReport: async (reportId: string): Promise<TrackedReport | null> => {
     if (!supabase || reportId.startsWith('demo-')) {
-      return demoReports.find(report => report.id === reportId) ?? null;
+      const report = demoReports.find(item => item.id === reportId);
+      return report
+        ? { status: report.status, created_at: report.created_at ?? '', updates: demoHistory[reportId] ?? [] }
+        : null;
     }
     if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(reportId)) return null;
 
-    const { data, error } = await supabase.rpc('get_report_status', { report_id: reportId });
+    const { data, error } = await supabase.rpc('track_report', { p_report_id: reportId });
     if (error) throw error;
-    return data[0] ?? null;
+    return data;
   }
 };

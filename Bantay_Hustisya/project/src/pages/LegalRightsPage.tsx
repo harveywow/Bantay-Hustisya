@@ -1,50 +1,48 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Send, Mic, MicOff, Volume2, Info, ChevronRight, MessageSquare, Shield } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { Mic, Square, Volume2 } from 'lucide-react';
+import { PageHeader } from '../components/ui';
 import { useLanguage } from '../contexts/LanguageContext';
-import type { Language } from '../contexts/LanguageContext';
-import { answerQuestion, legalRightsData } from '../lib/legalRights';
+import { findTopic, legalRightsData, rightsOf } from '../lib/legalRights';
 import { canListen, canSpeak, listen, speak } from '../lib/speech';
-import toast from 'react-hot-toast';
-
-type Message = { type: 'user' | 'bot'; text: string; language: Language };
-
-const greeting = {
-  en: "Hello! I'm your Legal Rights Assistant. You can ask me about your rights during checkpoints, arrests, detention or searches.",
-  fil: 'Kumusta! Ako ang iyong Legal Rights Assistant. Magtanong tungkol sa iyong mga karapatan sa checkpoint, pag-aresto, detensyon o paghahalughog.'
-};
 
 const LegalRightsPage: React.FC = () => {
-  const [userInput, setUserInput] = useState('');
-  const { language, toggleLanguage } = useLanguage();
-  const [messages, setMessages] = useState<Message[]>([]);
+  const { t, language } = useLanguage();
+  const [topicId, setTopicId] = useState<number>(useLocation().state?.topicId ?? legalRightsData[0].id);
+  const [question, setQuestion] = useState('');
+  const [message, setMessage] = useState('');
   const [isRecording, setIsRecording] = useState(false);
-  const [activeTab, setActiveTab] = useState<'chat' | 'faq'>('chat');
   const stopListening = useRef<(() => void) | null>(null);
-  const shownMessages: Message[] = [{ type: 'bot', text: greeting[language], language }, ...messages];
+  const answer = useRef<HTMLElement>(null);
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (messages.length > 0) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  }, [messages]);
+  const topic = legalRightsData.find(item => item.id === topicId)!;
+  const rights = rightsOf(topic, language);
+  const topicQuestion = language === 'en' ? topic.question : topic.questionFil;
 
   useEffect(() => () => {
     stopListening.current?.();
     if (canSpeak()) window.speechSynthesis.cancel();
   }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const question = userInput.trim();
-    if (!question) return;
-    setMessages(prev => [
-      ...prev,
-      { type: 'user', text: question, language },
-      { type: 'bot', text: answerQuestion(question, language), language }
-    ]);
-    setUserInput('');
+  const showTopic = (id: number) => {
+    setTopicId(id);
+    setMessage('');
+    // On a phone the answer sits below the list of situations
+    if (window.innerWidth < 1024) requestAnimationFrame(() => answer.current?.scrollIntoView({ block: 'start' }));
+  };
+
+  const ask = (text: string) => {
+    const found = findTopic(text);
+    if (found) {
+      showTopic(found.id);
+      return;
+    }
+    setMessage(
+      t(
+        "I can't answer that one. I only cover the five situations below. For anything else, ask a lawyer or the Public Attorney's Office.",
+        "Hindi ko iyan masasagot. Ang limang sitwasyon lang sa ibaba ang saklaw ko. Para sa iba pa, magtanong sa abogado o sa Public Attorney's Office."
+      )
+    );
   };
 
   const toggleRecording = () => {
@@ -52,177 +50,106 @@ const LegalRightsPage: React.FC = () => {
       stopListening.current?.();
       return;
     }
+    setMessage('');
     setIsRecording(true);
     stopListening.current = listen(language, {
-      onText: setUserInput,
-      onError: () => toast.error(language === 'en' ? 'Could not hear you. Please try again.' : 'Hindi kita marinig. Pakisubukan muli.'),
+      onText: text => {
+        setQuestion(text);
+        ask(text);
+      },
+      onError: () => setMessage(t('Could not hear you. Try again or type your question.', 'Hindi kita marinig. Subukan muli o i-type ang tanong.')),
       onEnd: () => setIsRecording(false)
     });
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div className="bg-white rounded-lg shadow-lg overflow-hidden">
-        <div className="p-6 bg-blue-700 text-white">
-          <h1 className="text-2xl md:text-3xl font-bold mb-2">
-            {language === 'en' ? 'Alam Mo Ba? Legal Rights Assistant' : 'Alam Mo Ba? Katuwang sa Karapatan'}
-          </h1>
-          <p className="text-blue-100">
-            {language === 'en' 
-              ? 'Ask about your rights during checkpoints, arrests, detention and searches.' 
-              : 'Magtanong tungkol sa iyong mga karapatan sa checkpoint, pag-aresto, detensyon at paghahalughog.'}
-          </p>
-        </div>
-        
-        <div className="border-b border-gray-200">
-          <div className="flex">
+    <>
+      <PageHeader
+        title={t('Know your rights before you answer', 'Alamin ang karapatan mo bago sumagot')}
+        intro={t('Ask in English or Filipino, or choose your situation.', 'Magtanong sa Filipino o Ingles, o piliin ang sitwasyon mo.')}
+      >
+        <form
+          onSubmit={e => {
+            e.preventDefault();
+            if (question.trim()) ask(question);
+          }}
+          className="sheet mt-8 flex max-w-2xl items-center gap-2 p-2 pl-4"
+        >
+          <label htmlFor="question" className="sr-only">{t('Your question', 'Ang tanong mo')}</label>
+          <input
+            id="question"
+            value={question}
+            onChange={e => setQuestion(e.target.value)}
+            autoComplete="off"
+            placeholder={t('Can they search my phone?', 'Puwede ba nilang halughugin ang phone ko?')}
+            className="min-h-[44px] w-full min-w-0 font-typed text-lg placeholder:text-ink-soft/70 focus:outline-none"
+          />
+          {canListen() && (
             <button
-              className={`px-6 py-3 font-medium text-sm flex items-center ${
-                activeTab === 'chat' 
-                  ? 'border-b-2 border-blue-600 text-blue-600' 
-                  : 'text-gray-500 hover:text-blue-600'
-              }`}
-              onClick={() => setActiveTab('chat')}
+              type="button"
+              onClick={toggleRecording}
+              aria-label={isRecording ? t('Stop recording', 'Ihinto') : t('Ask by voice', 'Magtanong gamit ang boses')}
+              className={`flex h-11 w-11 flex-none items-center justify-center ${isRecording ? 'bg-stamp text-white' : 'text-ink hover:bg-ink-wash'}`}
             >
-              <MessageSquare size={18} className="mr-2" />
-              {language === 'en' ? 'Chat Assistant' : 'Chat Assistant'}
+              {isRecording ? <Square className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
             </button>
-            <button
-              className={`px-6 py-3 font-medium text-sm flex items-center ${
-                activeTab === 'faq' 
-                  ? 'border-b-2 border-blue-600 text-blue-600' 
-                  : 'text-gray-500 hover:text-blue-600'
-              }`}
-              onClick={() => setActiveTab('faq')}
-            >
-              <Info size={18} className="mr-2" />
-              {language === 'en' ? 'Common Questions' : 'Mga Karaniwang Tanong'}
-            </button>
-            <div className="ml-auto flex items-center px-4">
+          )}
+          <button type="submit" className="btn-ink flex-none">{t('Ask', 'Itanong')}</button>
+        </form>
+        <p role="status" className="mt-3 max-w-2xl font-semibold text-stamp-dark empty:hidden">{message}</p>
+        <p className="mt-3 max-w-2xl text-sm">
+          {t(
+            'Typed questions stay on your device. If you use the microphone, your browser may send your voice to its speech service.',
+            'Nananatili sa device mo ang tina-type na tanong. Kung gagamitin ang mikropono, maaaring ipadala ng browser ang boses mo sa speech service nito.'
+          )}
+        </p>
+      </PageHeader>
+
+      <div className="page grid gap-8 py-12 lg:grid-cols-[1fr_2fr] lg:gap-14">
+        <ul className="self-start border-t-2 border-ink">
+          {legalRightsData.map(item => (
+            <li key={item.id} className="border-b border-ink-line">
               <button
-                onClick={toggleLanguage}
-                className="flex items-center text-sm font-medium text-gray-500 hover:text-blue-600"
+                type="button"
+                aria-pressed={item.id === topicId}
+                onClick={() => showTopic(item.id)}
+                className={`min-h-[56px] w-full px-3 py-3 text-left text-lg font-bold ${item.id === topicId ? 'bg-ink text-white' : 'text-ink hover:bg-ink-wash'}`}
               >
-                {language === 'en' ? 'Filipino' : 'English'}
+                {item.title[language]}
               </button>
-            </div>
+            </li>
+          ))}
+        </ul>
+
+        <article ref={answer} className="scroll-mt-4" aria-live="polite">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <h2 className="max-w-xl">{topicQuestion}</h2>
+            {canSpeak() && (
+              <button type="button" onClick={() => speak([topicQuestion, ...rights].join('. '), language)} className="btn">
+                <Volume2 className="h-5 w-5" />
+                {t('Listen', 'Pakinggan')}
+              </button>
+            )}
           </div>
-        </div>
-        
-        {activeTab === 'chat' ? (
-          <>
-            <div className="flex-1 p-4 sm:p-6 overflow-y-auto" style={{height: '60vh'}}>
-              <div className="space-y-4">
-                {shownMessages.map((msg, index) => (
-                  <div key={index} className={`flex ${msg.type === 'user' ? 'justify-end' : 'justify-start'}`}>
-                    <div className={`
-                      max-w-xs md:max-w-md p-3 rounded-lg 
-                      ${msg.type === 'user' 
-                        ? 'bg-blue-600 text-white rounded-br-none' 
-                        : 'bg-gray-100 text-gray-800 rounded-bl-none'}
-                    `}>
-                      <div className="flex items-start mb-1">
-                        {msg.type === 'bot' && (
-                          <Shield className="h-5 w-5 mr-1 text-blue-600" />
-                        )}
-                        <span className="text-xs font-semibold">
-                          {msg.type === 'user' ? 'You' : 'Legal Assistant'}
-                        </span>
-                      </div>
-                      <p className="text-sm whitespace-pre-line">{msg.text}</p>
-                      {msg.type === 'bot' && canSpeak() && (
-                        <button
-                          type="button"
-                          onClick={() => speak(msg.text, msg.language)}
-                          className="mt-2 text-xs text-blue-600 hover:text-blue-800 flex items-center">
-                          <Volume2 size={14} className="mr-1" />
-                          {language === 'en' ? 'Listen' : 'Pakinggan'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                <div ref={messagesEndRef} />
-              </div>
-            </div>
-            
-            <div className="border-t border-gray-200 p-4">
-              <form onSubmit={handleSubmit} className="flex items-center">
-                {canListen() && <button 
-                  type="button"
-                  aria-label={isRecording ? 'Stop recording' : 'Ask by voice'}
-                  className={`p-2 rounded-full ${isRecording ? 'text-red-600 bg-red-100' : 'text-gray-500 hover:text-blue-600'}`}
-                  onClick={toggleRecording}
-                >
-                  {isRecording ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-                </button>}
-                <input
-                  type="text"
-                  placeholder={language === 'en' ? "Type your question here..." : "I-type ang iyong tanong dito..."}
-                  className="flex-1 border-0 focus:ring-0 px-4 py-2 placeholder-gray-400 text-gray-600"
-                  value={userInput}
-                  onChange={(e) => setUserInput(e.target.value)}
-                />
-                <button
-                  type="submit"
-                  aria-label="Send"
-                  className="bg-blue-600 text-white p-2 rounded-full hover:bg-blue-700 transition-colors"
-                  disabled={!userInput.trim()}
-                >
-                  <Send className="h-5 w-5" />
-                </button>
-              </form>
-              <div className="mt-2 text-xs text-gray-500 flex items-center">
-                <Info className="h-3 w-3 mr-1" />
-                {language === 'en' 
-                  ? 'Typed questions stay on your device. Voice input may be processed by your browser\'s speech service. This is general information, not legal advice.' 
-                  : 'Nananatili sa iyong device ang mga tina-type na tanong. Maaaring iproseso ng speech service ng iyong browser ang boses. Pangkalahatang impormasyon ito, hindi legal na payo.'}
-              </div>
-            </div>
-          </>
-        ) : (
-          <div className="p-6 divide-y divide-gray-200">
-            <div className="mb-6">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">
-                {language === 'en' ? 'Frequently Asked Questions' : 'Mga Karaniwang Tanong'}
-              </h2>
-              <p className="text-gray-600">
-                {language === 'en' 
-                  ? 'Browse common questions about your legal rights in the Philippines.' 
-                  : 'Mag-browse ng mga karaniwang tanong tungkol sa iyong mga legal na karapatan sa Pilipinas.'}
-              </p>
-            </div>
-            
-            {legalRightsData.map(item => (
-              <div key={item.id} className="py-6">
-                <h3 className="text-lg font-medium text-gray-900 mb-3">
-                  {language === 'en' ? item.question : item.questionFil}
-                </h3>
-                <p className="text-gray-600 whitespace-pre-line">
-                  {language === 'en' ? item.answer : item.answerFil}
-                </p>
-                <button 
-                  onClick={() => {
-                    setActiveTab('chat');
-                    setMessages(prev => [
-                      ...prev, 
-                      { type: 'user', text: language === 'en' ? item.question : item.questionFil, language },
-                      { type: 'bot', text: language === 'en' ? item.answer : item.answerFil, language }
-                    ]);
-                  }}
-                  className="mt-4 inline-flex items-center text-sm text-blue-600 hover:text-blue-800"
-                >
-                  {language === 'en' ? 'Ask in chat' : 'Itanong sa chat'}
-                  <ChevronRight className="ml-1 h-4 w-4" />
-                </button>
-              </div>
+          <ol className="mt-6">
+            {rights.map((right, index) => (
+              <li key={right} className="grid grid-cols-[3rem_1fr] items-baseline border-t border-ink-line py-4 sm:grid-cols-[4.5rem_1fr]">
+                <span className="display text-4xl text-stamp sm:text-5xl">{index + 1}</span>
+                <span className="max-w-[58ch] text-lg">{right}</span>
+              </li>
             ))}
+          </ol>
+          <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-4 bg-yellow-light p-5">
+            <p className="mr-auto max-w-[44ch] font-semibold">
+              {t('Were these rights ignored? Write it down while you remember.', 'Hindi ba sinunod ang mga ito? Isulat habang naaalala mo pa.')}
+            </p>
+            <Link to="/report-incident" className="btn-stamp">{t('Report it', 'Isumbong')}</Link>
+            <Link to="/legal-aid-map" className="link">{t('Find a lawyer', 'Humanap ng abogado')}</Link>
           </div>
-        )}
+        </article>
       </div>
-    </div>
+    </>
   );
 };
-
 
 export default LegalRightsPage;
