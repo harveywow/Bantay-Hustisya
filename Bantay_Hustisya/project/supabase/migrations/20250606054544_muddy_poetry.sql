@@ -29,6 +29,7 @@ CREATE POLICY "Users can create reports"
   );
 
 -- Allow anonymous reports
+DROP POLICY IF EXISTS "Allow anonymous reports" ON incident_reports;
 CREATE POLICY "Allow anonymous reports"
   ON incident_reports
   FOR INSERT

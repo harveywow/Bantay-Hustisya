@@ -38,21 +38,21 @@ $$;
 
 -- Create demo users (these would normally be created through Supabase Auth)
 SELECT create_demo_auth_user(
-  'demo-citizen-001'::uuid,
+  '00000000-0000-4000-8000-000000000001'::uuid,
   'citizen@demo.com',
   'Joseph Dela Cruz',
   'citizen'
 );
 
 SELECT create_demo_auth_user(
-  'demo-official-001'::uuid,
+  '00000000-0000-4000-8000-000000000002'::uuid,
   'official@demo.com',
   'Maria Santos',
   'barangay-official'
 );
 
 SELECT create_demo_auth_user(
-  'demo-admin-001'::uuid,
+  '00000000-0000-4000-8000-000000000003'::uuid,
   'admin@demo.com',
   'Admin User',
   'admin'

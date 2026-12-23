@@ -1,533 +1,295 @@
-import React, { useState, useEffect } from 'react';
-import { Upload, Camera, Mic, MapPin, Info, AlertCircle, Check, X, ChevronDown, Clock, Star } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { Check, Copy, LocateFixed, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { PageHeader, StatusStamp } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
-import { incidentReportsService } from '../services/incidentReports';
+import { useLanguage } from '../contexts/LanguageContext';
+import { getCurrentCoordinates } from '../lib/geolocation';
+import { cities, incidentTypeKeys, incidentTypes } from '../lib/reports';
+import type { IncidentReport, IncidentType } from '../lib/reports';
+import { incidentReportsService, isDemoSession } from '../services/incidentReports';
 
-type IncidentType = 
-  | 'warrantless_arrest' 
-  | 'warrantless_search' 
-  | 'excessive_force' 
-  | 'illegal_detention' 
-  | 'harassment' 
-  | 'extortion' 
-  | 'planting_evidence'
-  | 'other';
+const emptyForm = { city: '', location: '', date: '', description: '', officerInfo: '', witnesses: '' };
 
-// Function to format incident type
-const formatIncidentType = (type: string) => {
-  const formatted = type.replace(/_/g, ' ');
-  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
-};
-
-// Function to get status badge color
-const getStatusBadge = (status: string) => {
-  switch (status) {
-    case 'under_review':
-      return 'bg-yellow-100 text-yellow-800';
-    case 'investigating':
-      return 'bg-blue-100 text-blue-800';
-    case 'resolved':
-      return 'bg-green-100 text-green-800';
-    case 'referred':
-      return 'bg-purple-100 text-purple-800';
-    case 'pending':
-      return 'bg-gray-100 text-gray-800';
-    default:
-      return 'bg-gray-100 text-gray-800';
-  }
-};
-
-// Function to format status text
-const formatStatus = (status: string) => {
-  const formatted = status.replace(/_/g, ' ');
-  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+// datetime-local works in the visitor's own time zone
+const localNow = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
 
 const IncidentReportPage: React.FC = () => {
-  const { isAuthenticated, user } = useAuth();
-  const [step, setStep] = useState(1);
-  const [isAnonymous, setIsAnonymous] = useState(true);
-  const [incidentType, setIncidentType] = useState<IncidentType | ''>('');
-  const [location, setLocation] = useState('');
-  const [date, setDate] = useState('');
-  const [description, setDescription] = useState('');
-  const [officerInfo, setOfficerInfo] = useState('');
-  const [witnesses, setWitnesses] = useState('');
-  const [files, setFiles] = useState<File[]>([]);
-  const [reportId, setReportId] = useState('');
-  const [submittedReports, setSubmittedReports] = useState<any[]>([]);
+  const { user } = useAuth();
+  const { t, language } = useLanguage();
+  const [type, setType] = useState<IncidentType | ''>(useLocation().state?.type ?? '');
+  const [form, setForm] = useState(emptyForm);
+  const [wantsAnonymous, setWantsAnonymous] = useState(true);
+  const [isLocating, setIsLocating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [reportId, setReportId] = useState('');
+  const [isCopied, setIsCopied] = useState(false);
+  const [myReports, setMyReports] = useState<IncidentReport[]>([]);
+
+  const userId = user?.id;
+  const isDemo = isDemoSession(userId);
+  // Logging out mid-report must not leave an unnamed "identified" report behind.
+  const isAnonymous = wantsAnonymous || !userId;
+
+  const set = (field: keyof typeof emptyForm) =>
+    (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
+      setForm(prev => ({ ...prev, [field]: e.target.value }));
+
+  const loadMyReports = useCallback(async () => {
+    if (!userId) {
+      setMyReports([]);
+      return;
+    }
+    try {
+      setMyReports(await incidentReportsService.getUserReports(userId));
+    } catch (loadError) {
+      console.error('Error loading reports:', loadError);
+      toast.error('Could not load your earlier reports');
+    }
+  }, [userId]);
 
   useEffect(() => {
-    if (user) {
-      loadUserReports();
-    }
-  }, [user]);
+    loadMyReports();
+  }, [loadMyReports]);
 
-  const loadUserReports = async () => {
+  const detectLocation = async () => {
+    setIsLocating(true);
     try {
-      const reports = await incidentReportsService.getUserReports();
-      setSubmittedReports(reports);
-    } catch (error) {
-      console.error('Error loading reports:', error);
-      // Don't show error toast for demo mode
-      if (error instanceof Error && !error.message.includes('mock')) {
-        toast.error('Failed to load reports');
-      }
+      const { lat, lng } = await getCurrentCoordinates();
+      const coordinates = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      setForm(prev => ({ ...prev, location: prev.location.trim() ? `${prev.location.trim()} (${coordinates})` : coordinates }));
+    } catch (locationError) {
+      toast.error(locationError instanceof Error ? locationError.message : 'Could not get your location.');
+    } finally {
+      setIsLocating(false);
     }
-  };
-  
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      setFiles(Array.from(e.target.files));
-    }
-  };
-
-  const handleLocationDetect = () => {
-    toast.success('Location detected: Quezon City, Metro Manila');
-    setLocation('Quezon City, Metro Manila');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!type) return;
     setIsSubmitting(true);
-    
+    setError('');
     try {
-      if (!incidentType || !location || !description) {
-        throw new Error('Please fill in all required fields');
-      }
-
-      const reportData = {
-        type: incidentType as IncidentType,
-        location,
-        description,
-        reporter_id: isAnonymous ? null : user?.id,
+      const id = await incidentReportsService.createReport({
+        type,
+        city: form.city,
+        location: form.location.trim(),
+        description: form.description.trim(),
+        reporter_id: isAnonymous ? null : userId ?? null,
         is_anonymous: isAnonymous,
-        officer_info: officerInfo || null,
-        witnesses: witnesses || null,
-        evidence_urls: null // We'll handle file uploads separately in a future update
-      };
-
-      const report = await incidentReportsService.createReport(reportData);
-      setReportId(report.id);
-      await loadUserReports();
-      setStep(3);
-      toast.success('Report submitted successfully');
-    } catch (error) {
-      console.error('Error submitting report:', error);
-      toast.error(error instanceof Error ? error.message : 'Failed to submit report');
+        officer_info: form.officerInfo.trim() || null,
+        witnesses: form.witnesses.trim() || null,
+        evidence_urls: null,
+        incident_date: new Date(form.date).toISOString()
+      }, userId);
+      setReportId(id);
+      setForm(emptyForm);
+      setType('');
+      window.scrollTo(0, 0);
+      loadMyReports();
+    } catch (submitError) {
+      console.error('Error submitting report:', submitError);
+      setError(t('Your report was not saved. Check your connection and submit it again.', 'Hindi naitala ang ulat mo. Tingnan ang koneksyon at ipasa muli.'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const resetForm = () => {
-    setStep(1);
-    setIncidentType('');
-    setLocation('');
-    setDate('');
-    setDescription('');
-    setOfficerInfo('');
-    setWitnesses('');
-    setFiles([]);
-    setReportId('');
+  const copyId = async () => {
+    try {
+      await navigator.clipboard.writeText(reportId);
+      setIsCopied(true);
+    } catch {
+      toast.error(t('Could not copy. Write the ID down instead.', 'Hindi makopya. Isulat na lang ang ID.'));
+    }
   };
 
-  const incidentTypes = [
-    { value: 'warrantless_arrest', label: 'Warrantless Arrest' },
-    { value: 'warrantless_search', label: 'Warrantless Search' },
-    { value: 'excessive_force', label: 'Excessive Force / Violence' },
-    { value: 'illegal_detention', label: 'Illegal Detention' },
-    { value: 'harassment', label: 'Harassment or Intimidation' },
-    { value: 'extortion', label: 'Extortion / Bribery Attempt' },
-    { value: 'planting_evidence', label: 'Planting of Evidence' },
-    { value: 'other', label: 'Other Incident' },
-  ];
+  if (reportId) {
+    return (
+      <div className="bg-pink py-10 sm:py-16">
+        <div className="page max-w-3xl">
+          <div className="sheet">
+            <div className="box flex flex-wrap items-center justify-between gap-6 border-b-2 !border-ink !py-8">
+              <h1 className="!text-4xl">{isDemo ? t('Demo report created', 'Nagawa ang demo na ulat') : t('Your report is saved', 'Naitala ang ulat mo')}</h1>
+              <StatusStamp status="pending" large />
+            </div>
+            <div className="box !py-6">
+              <p className="label">Report ID</p>
+              <p id="new-report-id" className="mt-1 break-all font-typed text-xl font-bold sm:text-2xl">{reportId}</p>
+              <p className="mt-3 max-w-[60ch]">
+                {t(
+                  'Keep this ID. It is the only way to check a report made without your name.',
+                  'Itago ang ID na ito. Ito lang ang paraan para masundan ang ulat na walang pangalan.'
+                )}
+              </p>
+              <div className="no-print mt-5 flex flex-wrap gap-3">
+                <button type="button" onClick={copyId} className="btn-ink">
+                  {isCopied ? <Check className="h-5 w-5" /> : <Copy className="h-5 w-5" />}
+                  {isCopied ? t('Copied', 'Nakopya') : t('Copy ID', 'Kopyahin ang ID')}
+                </button>
+                <button type="button" onClick={() => window.print()} className="btn">
+                  <Printer className="h-5 w-5" />
+                  {t('Print', 'I-print')}
+                </button>
+                <Link to="/track-report" state={{ reportId }} className="btn">{t('Track this report', 'Subaybayan ito')}</Link>
+              </div>
+            </div>
+            <div className="box border-0 !py-6">
+              <h2 className="!text-2xl">{t('Do these next', 'Mga susunod na gawin')}</h2>
+              <ul className="mt-3 list-disc space-y-2 pl-5">
+                {isDemo && <li>{t('This is a demo. Nothing was sent, and the report disappears when you reload.', 'Demo lang ito. Walang ipinadala, at mawawala ang ulat kapag ni-reload ang page.')}</li>}
+                <li>{t('Keep original photos, videos and medical records.', 'Itago ang orihinal na litrato, video at medical records.')}</li>
+                <li>{t('For an official complaint, call the Commission on Human Rights at (02) 8294-8704.', 'Para sa opisyal na reklamo, tawagan ang Commission on Human Rights sa (02) 8294-8704.')}</li>
+                <li>{t("For a free lawyer, call the Public Attorney's Office at (02) 8929-9436.", "Para sa libreng abogado, tawagan ang Public Attorney's Office sa (02) 8929-9436.")}</li>
+              </ul>
+              <button type="button" onClick={() => { setReportId(''); setIsCopied(false); }} className="link no-print mt-6">
+                {t('Write another report', 'Gumawa ng isa pang ulat')}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div className="bg-white rounded-lg shadow-lg overflow-hidden">
-        <div className="p-6 bg-red-600 text-white">
-          <h1 className="text-2xl md:text-3xl font-bold">Taga-Sumbong: Incident Reporter</h1>
-          <p className="text-red-100 mt-1">
-            Securely report incidents of police misconduct or rights violations
-          </p>
-        </div>
-        
-        {step === 1 && (
-          <div className="p-6">
-            <div className="mb-6 pb-6 border-b border-gray-200">
-              <h2 className="text-lg font-semibold text-gray-900 mb-2">Important Information</h2>
-              <div className="bg-blue-50 p-4 rounded-lg">
-                <div className="flex">
-                  <div className="flex-shrink-0">
-                    <Info className="h-5 w-5 text-blue-600" />
-                  </div>
-                  <div className="ml-3">
-                    <p className="text-sm text-blue-700">
-                      Your report will be securely transmitted to the Commission on Human Rights (CHR) and our legal partners. 
-                      You can choose to remain anonymous. Evidence provided will be encrypted and only accessed by authorized personnel.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-            
-            <form>
-              <div className="space-y-6">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Reporting Option
-                  </label>
-                  <div className="flex space-x-4">
-                    <button
-                      type="button"
-                      className={`flex-1 py-3 px-4 rounded-lg border flex items-center justify-center space-x-2 ${
-                        isAnonymous 
-                          ? 'bg-red-50 border-red-600 text-red-700' 
-                          : 'border-gray-300 text-gray-700 hover:bg-gray-50'
-                      }`}
-                      onClick={() => setIsAnonymous(true)}
-                    >
-                      <span>Anonymous Report</span>
-                      {isAnonymous && <Check className="h-4 w-4" />}
-                    </button>
-                    <button
-                      type="button"
-                      className={`flex-1 py-3 px-4 rounded-lg border flex items-center justify-center space-x-2 ${
-                        !isAnonymous 
-                          ? 'bg-blue-50 border-blue-600 text-blue-700' 
-                          : 'border-gray-300 text-gray-700 hover:bg-gray-50'
-                      }`}
-                      onClick={() => setIsAnonymous(false)}
-                    >
-                      <span>Identify Myself</span>
-                      {!isAnonymous && <Check className="h-4 w-4" />}
-                    </button>
-                  </div>
-                  <p className="mt-2 text-sm text-gray-500">
-                    {isAnonymous 
-                      ? 'Your identity will remain completely confidential.' 
-                      : 'Your contact information will only be shared with authorized legal aid providers.'}
-                  </p>
-                </div>
-                
-                <div>
-                  <label htmlFor="incident-type" className="block text-sm font-medium text-gray-700 mb-1">
-                    Type of Incident
-                  </label>
-                  <div className="relative">
-                    <select
-                      id="incident-type"
-                      value={incidentType}
-                      onChange={(e) => setIncidentType(e.target.value as IncidentType)}
-                      className="appearance-none block w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-red-500 focus:border-red-500"
-                      required
-                    >
-                      <option value="" disabled>Select incident type</option>
-                      {incidentTypes.map(type => (
-                        <option key={type.value} value={type.value}>
-                          {type.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="pointer-events-none absolute right-3 top-3.5 h-5 w-5 text-gray-400" />
-                  </div>
-                </div>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div>
-                    <label htmlFor="location" className="block text-sm font-medium text-gray-700 mb-1">
-                      Location of Incident
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        id="location"
-                        value={location}
-                        onChange={(e) => setLocation(e.target.value)}
-                        placeholder="e.g., Barangay, City"
-                        className="block w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-red-500 focus:border-red-500 pr-10"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={handleLocationDetect}
-                        className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-500 hover:text-red-600"
-                      >
-                        <MapPin className="h-5 w-5" />
-                      </button>
-                    </div>
-                  </div>
-                  
-                  <div>
-                    <label htmlFor="date" className="block text-sm font-medium text-gray-700 mb-1">
-                      Date and Time of Incident
-                    </label>
-                    <input
-                      type="datetime-local"
-                      id="date"
-                      value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="block w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-red-500 focus:border-red-500"
-                      required
-                    />
-                  </div>
-                </div>
-                
-                <div className="text-right">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (incidentType && location && date) {
-                        setStep(2);
-                      } else {
-                        toast.error('Please fill in all required fields');
-                      }
-                    }}
-                    className="px-6 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition-colors"
-                  >
-                    Continue
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        )}
-        
-        {step === 2 && (
-          <div className="p-6">
-            <form onSubmit={handleSubmit}>
-              <div className="space-y-6">
-                <div>
-                  <label htmlFor="description" className="block text-sm font-medium text-gray-700 mb-1">
-                    Describe what happened
-                  </label>
-                  <textarea
-                    id="description"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    rows={5}
-                    placeholder="Please provide as much detail as possible about the incident..."
-                    className="block w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-red-500 focus:border-red-500"
-                    required
-                  />
-                  <div className="mt-2 flex space-x-2">
-                    <button
-                      type="button"
-                      className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md text-sm text-gray-700 bg-white hover:bg-gray-50"
-                    >
-                      <Mic className="h-4 w-4 mr-1" />
-                      Voice Record
-                    </button>
-                  </div>
-                </div>
-                
-                <div>
-                  <label htmlFor="officer-info" className="block text-sm font-medium text-gray-700 mb-1">
-                    Officer Information (if known)
-                  </label>
-                  <input
-                    type="text"
-                    id="officer-info"
-                    value={officerInfo}
-                    onChange={(e) => setOfficerInfo(e.target.value)}
-                    placeholder="Name, badge number, precinct, description, etc."
-                    className="block w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-red-500 focus:border-red-500"
-                  />
-                </div>
-                
-                <div>
-                  <label htmlFor="witnesses" className="block text-sm font-medium text-gray-700 mb-1">
-                    Witnesses (if any)
-                  </label>
-                  <input
-                    type="text"
-                    id="witnesses"
-                    value={witnesses}
-                    onChange={(e) => setWitnesses(e.target.value)}
-                    placeholder="Names and contact information of potential witnesses"
-                    className="block w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-red-500 focus:border-red-500"
-                  />
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Evidence Upload (optional)
-                  </label>
-                  <div className="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-gray-300 border-dashed rounded-lg">
-                    <div className="space-y-1 text-center">
-                      <Upload className="mx-auto h-12 w-12 text-gray-400" />
-                      <div className="flex text-sm text-gray-600">
-                        <label htmlFor="file-upload" className="relative cursor-pointer bg-white rounded-md font-medium text-red-600 hover:text-red-500 focus-within:outline-none focus-within:ring-2 focus-within:ring-offset-2 focus-within:ring-red-500">
-                          <span>Upload files</span>
-                          <input 
-                            id="file-upload" 
-                            name="file-upload" 
-                            type="file" 
-                            className="sr-only"
-                            multiple
-                            onChange={handleFileChange}
-                          />
-                        </label>
-                        <p className="pl-1">or drag and drop</p>
-                      </div>
-                      <p className="text-xs text-gray-500">
-                        Photos, videos, or audio recordings related to the incident
-                      </p>
-                    </div>
-                  </div>
-                  {files.length > 0 && (
-                    <div className="mt-2">
-                      <p className="text-sm text-gray-600">{files.length} file(s) selected</p>
-                      <ul className="mt-1 text-xs text-gray-500">
-                        {files.map((file, index) => (
-                          <li key={index}>{file.name}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  <div className="mt-2 flex space-x-2">
-                    <button
-                      type="button"
-                      className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md text-sm text-gray-700 bg-white hover:bg-gray-50"
-                    >
-                      <Camera className="h-4 w-4 mr-1" />
-                      Take Photo/Video
-                    </button>
-                  </div>
-                </div>
-                
-                <div className="bg-yellow-50 p-4 rounded-lg flex">
-                  <div className="flex-shrink-0">
-                    <AlertCircle className="h-5 w-5 text-yellow-600" />
-                  </div>
-                  <div className="ml-3">
-                    <p className="text-sm text-yellow-700">
-                      Your report will be securely encrypted. Only authorized human rights officers and legal aid providers will have access to your information.
-                    </p>
-                  </div>
-                </div>
-                
-                <div className="flex justify-between pt-4">
-                  <button
-                    type="button"
-                    onClick={() => setStep(1)}
-                    className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2"
-                  >
-                    Back
-                  </button>
-                  
-                  <button
-                    type="submit"
-                    disabled={isSubmitting || !description}
-                    className={`px-6 py-3 ${
-                      isSubmitting || !description
-                        ? 'bg-gray-400 cursor-not-allowed'
-                        : 'bg-red-600 hover:bg-red-700'
-                    } text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition-colors`}
-                  >
-                    {isSubmitting ? 'Submitting...' : 'Submit Report'}
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        )}
-        
-        {step === 3 && (
-          <div className="p-6 text-center">
-            <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-green-100 mb-6">
-              <Check className="h-8 w-8 text-green-600" />
-            </div>
-            <h2 className="text-2xl font-semibold text-gray-900 mb-2">Report Submitted Successfully</h2>
-            <p className="text-gray-600 mb-6">
-              Your report has been securely submitted to our legal team and the Commission on Human Rights for review.
-            </p>
-            
-            <div className="bg-gray-50 p-6 rounded-lg inline-block mb-6">
-              <div className="text-left">
-                <p className="text-sm text-gray-500 mb-2">Your Report ID:</p>
-                <p className="text-xl font-mono font-bold text-gray-800">{reportId}</p>
-              </div>
-            </div>
-            
-            <div className="space-y-4 mb-8 text-left mx-auto max-w-md">
-              <div className="border border-gray-200 rounded-lg p-4">
-                <h3 className="font-medium text-gray-900 mb-2">What happens next?</h3>
-                <ol className="list-decimal ml-5 space-y-2 text-sm text-gray-600">
-                  <li>Our legal team will review your report within 24-48 hours.</li>
-                  <li>If urgent action is needed, we will prioritize your case.</li>
-                  <li>You can check the status of your report using your Report ID.</li>
-                </ol>
-              </div>
-              
-              <div className="border border-gray-200 rounded-lg p-4">
-                <h3 className="font-medium text-gray-900 mb-2">Need immediate assistance?</h3>
-                <p className="text-sm text-gray-600 mb-2">
-                  If you or someone is in immediate danger, please contact:
-                </p>
-                <div className="space-y-1 text-sm">
-                  <p className="flex"><span className="font-medium w-32">CHR Hotline:</span> (02) 8-294-8704</p>
-                  <p className="flex"><span className="font-medium w-32">Legal Aid Hotline:</span> (02) 8-524-7011</p>
-                </div>
-              </div>
-            </div>
-            
-            <div className="flex justify-center space-x-4">
-              <button
-                type="button"
-                onClick={resetForm}
-                className="px-6 py-3 bg-white border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition-colors"
-              >
-                Submit Another Report
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors"
-              >
-                Print Receipt
-              </button>
-            </div>
-          </div>
-        )}
-        
-        {user && submittedReports.length > 0 && step === 1 && (
-          <div className="p-6 border-t border-gray-200">
-            <h3 className="text-lg font-medium text-gray-900 mb-4">Your Previous Reports</h3>
-            <div className="space-y-4">
-              {submittedReports.map((report) => (
-                <div key={report.id} className="bg-gray-50 p-4 rounded-lg">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <p className="text-sm font-medium text-gray-900">
-                        Report ID: {report.id}
-                      </p>
-                      <p className="text-sm text-gray-600 mt-1">
-                        Type: {formatIncidentType(report.type)}
-                      </p>
-                      <p className="text-sm text-gray-600">
-                        Location: {report.location}
-                      </p>
-                      <p className="text-sm text-gray-600">
-                        Status: <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusBadge(report.status)}`}>
-                          {formatStatus(report.status)}
-                        </span>
-                      </p>
-                    </div>
-                    <p className="text-sm text-gray-500">
-                      {new Date(report.created_at).toLocaleDateString()}
-                    </p>
-                  </div>
-                </div>
+    <>
+      <PageHeader
+        title={t('Write down what happened', 'Isulat ang nangyari')}
+        intro={t('Fill in what you can remember. Only the officer and witness boxes can be left empty.', 'Isulat ang naaalala mo. Ang kahon lang ng pulis at saksi ang puwedeng iwang blangko.')}
+      />
+      <div className="page grid gap-10 py-10 lg:grid-cols-[2fr_1fr] lg:gap-14">
+        <form onSubmit={handleSubmit} className="sheet self-start">
+          <fieldset className="box !pb-5">
+            <legend className="sr-only">{t('What happened?', 'Ano ang nangyari?')}</legend>
+            <p className="label mb-3" aria-hidden="true">{t('What happened?', 'Ano ang nangyari?')}</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {incidentTypeKeys.map(key => (
+                <label
+                  key={key}
+                  className={`flex min-h-[48px] cursor-pointer items-center gap-3 border-2 px-3 py-2 font-semibold ${type === key ? 'border-ink bg-ink-wash' : 'border-ink-line hover:border-ink'}`}
+                >
+                  <input type="radio" name="type" value={key} required checked={type === key} onChange={() => setType(key)} className="h-5 w-5 flex-none accent-ink" />
+                  {incidentTypes[key][language]}
+                </label>
               ))}
             </div>
+          </fieldset>
+
+          <div className="grid sm:grid-cols-2">
+            <label className="box sm:border-r">
+              <span className="label">{t('When', 'Kailan')}</span>
+              <input id="date" type="datetime-local" required max={localNow()} value={form.date} onChange={set('date')} className="input" />
+            </label>
+            <label className="box">
+              <span className="label">{t('City', 'Lungsod')}</span>
+              <select id="city" required value={form.city} onChange={set('city')} className="input">
+                <option value="" disabled>{t('Choose a city', 'Pumili ng lungsod')}</option>
+                {cities.map(city => <option key={city}>{city}</option>)}
+              </select>
+            </label>
           </div>
-        )}
+
+          <div className="box">
+            <label htmlFor="location" className="label">{t('Exact place: barangay, street or landmark', 'Saan mismo: barangay, kalye o palatandaan')}</label>
+            <div className="flex flex-wrap items-end gap-3">
+              <input id="location" required value={form.location} onChange={set('location')} className="input min-w-0 flex-1 basis-56" />
+              <button type="button" onClick={detectLocation} disabled={isLocating} className="btn">
+                <LocateFixed className="h-5 w-5" />
+                {isLocating ? t('Finding...', 'Hinahanap...') : t('I am there now', 'Nandoon ako ngayon')}
+              </button>
+            </div>
+          </div>
+
+          <label className="box">
+            <span className="label">{t('Tell it in order, in your own words', 'Ikuwento nang sunod-sunod, sa sarili mong salita')}</span>
+            <textarea id="description" required rows={7} value={form.description} onChange={set('description')} className="input leading-relaxed" />
+          </label>
+          <label className="box">
+            <span className="label">{t('Officers: names, badge or car numbers, uniform', 'Mga pulis: pangalan, numero ng badge o sasakyan, uniporme')}</span>
+            <input id="officer-info" value={form.officerInfo} onChange={set('officerInfo')} className="input" />
+          </label>
+          <label className="box">
+            <span className="label">{t('Witnesses, if they agreed to be named', 'Mga saksi, kung pumayag silang pangalanan')}</span>
+            <input id="witnesses" value={form.witnesses} onChange={set('witnesses')} className="input" />
+          </label>
+
+          <fieldset className="box !pb-5">
+            <legend className="sr-only">{t('Your name', 'Ang pangalan mo')}</legend>
+            <p className="label mb-3" aria-hidden="true">{t('Your name', 'Ang pangalan mo')}</p>
+            <div className="flex flex-wrap gap-x-8 gap-y-2">
+              <label className="flex min-h-[44px] items-center gap-3 font-semibold">
+                <input type="radio" name="identity" checked={isAnonymous} onChange={() => setWantsAnonymous(true)} className="h-5 w-5 accent-ink" />
+                {t('Leave my name out', 'Huwag isama ang pangalan ko')}
+              </label>
+              <label className={`flex min-h-[44px] items-center gap-3 font-semibold ${user ? '' : 'text-ink-soft'}`}>
+                <input type="radio" name="identity" disabled={!user} checked={!isAnonymous} onChange={() => setWantsAnonymous(false)} className="h-5 w-5 accent-ink" />
+                {user ? t(`Use my name (${user.name})`, `Gamitin ang pangalan ko (${user.name})`) : t('Use my name', 'Gamitin ang pangalan ko')}
+              </label>
+            </div>
+            {!user && (
+              <p className="mt-1 text-sm text-ink-soft">
+                <Link to="/login" className="link">{t('Log in', 'Mag-login')}</Link> {t('first if you want to use your name.', 'muna kung gusto mong gamitin ang pangalan mo.')}
+              </p>
+            )}
+          </fieldset>
+
+          <div className="p-4 sm:p-5">
+            {error && <p role="alert" className="mb-4 font-bold text-stamp">{error}</p>}
+            <button type="submit" disabled={isSubmitting} className="btn-stamp w-full text-lg sm:w-auto">
+              {isSubmitting ? t('Saving...', 'Itinatala...') : t('Submit report', 'Ipasa ang ulat')}
+            </button>
+          </div>
+        </form>
+
+        <aside className="space-y-8 lg:pt-2">
+          <div>
+            <h3 className="text-lg">{t('Who will read this', 'Sino ang babasa nito')}</h3>
+            <p className="mt-2">
+              {isDemo
+                ? t('No one. This is a demo, so your report stays in this tab and disappears when you reload.', 'Wala. Demo ito, kaya nasa tab lang na ito ang ulat at mawawala kapag ni-reload.')
+                : t('Barangay officials, legal aid providers and administrators who are approved to use Bantay Hustisya.', 'Mga opisyal ng barangay, legal aid at administrator na inaprubahang gumamit ng Bantay Hustisya.')}
+            </p>
+          </div>
+          <div>
+            <h3 className="text-lg">{t('If you want to stay unknown', 'Kung ayaw mong makilala')}</h3>
+            <p className="mt-2">
+              {t('Leave out details only you would know, such as your address, your job or names of relatives.', 'Huwag isulat ang mga detalyeng ikaw lang ang may alam, gaya ng tirahan, trabaho o pangalan ng kamag-anak.')}
+            </p>
+          </div>
+          <div>
+            <h3 className="text-lg">{t('Photos and videos', 'Mga litrato at video')}</h3>
+            <p className="mt-2">
+              {t('You cannot attach them here yet. Keep the originals and show them to your lawyer or the CHR.', 'Hindi pa ito maaaring ilakip dito. Itago ang orihinal at ipakita sa abogado o sa CHR.')}
+            </p>
+          </div>
+          {myReports.length > 0 && (
+            <div>
+              <h3 className="text-lg">{t('Your earlier reports', 'Mga nauna mong ulat')}</h3>
+              <ul className="mt-2 border-t-2 border-ink">
+                {myReports.map(report => (
+                  <li key={report.id} className="border-b border-ink-line">
+                    <Link to="/track-report" state={{ reportId: report.id }} className="flex items-center justify-between gap-3 py-3 hover:bg-ink-wash">
+                      <span>
+                        <span className="block font-bold text-ink">{incidentTypes[report.type][language]}</span>
+                        <span className="text-sm text-ink-soft">{report.created_at && new Date(report.created_at).toLocaleDateString()}</span>
+                      </span>
+                      <StatusStamp status={report.status} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </aside>
       </div>
-    </div>
+    </>
   );
 };
 
